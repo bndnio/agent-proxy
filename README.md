@@ -44,10 +44,13 @@ Two things would break it: making this repository private (GitHub's paid persona
 Do these in order. Step 1 comes first because without it nothing waits for you.
 
 1. **The approval.** In this repository: Settings > Environments > New environment, named `production`.
-   - Required reviewers: add yourself.
+   - Required reviewers: tick it and add yourself.
    - Prevent self-review: leave it off. Pushes from Claude count as yours, so you couldn't approve them.
    - Allow administrators to bypass: turn it off.
+   - Press **Save protection rules**. These settings are lost without it.
    - Deployment branches: Selected branches, `main`.
+
+   Every run checks these settings (`approval-is-on`) and stops if one is missing.
 2. **The Cloudflare token.** In Cloudflare: Manage account > Account API tokens > Create Token, with "Edit Cloudflare Workers", for your account only. Back in the `production` environment, add two **environment** secrets (not repository secrets): `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 3. **First deployment.** In Actions, open the waiting run, read it and approve. Its log ends with the service's address, called ADDRESS below. If it says that a workers.dev subdomain is missing, open Workers & Pages in Cloudflare once, then run it again.
 4. **Your sign-in.** On GitHub: your profile picture > Settings > Developer settings > OAuth Apps > New. Homepage URL is ADDRESS, callback URL is ADDRESS followed by `/callback`. Generate a client secret.
