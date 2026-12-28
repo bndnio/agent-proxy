@@ -12,6 +12,7 @@ on:
   pull_request:
 
 permissions:
+  actions: read
   contents: read
   deployments: read
 
@@ -36,9 +37,25 @@ jobs:
       - run: npm run typecheck
       - run: npm test
 
+  # Reads the environment's settings and stops here if nothing would wait for the owner.
+  approval-is-on:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: node scripts/check-approval.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   deploy:
     if: github.event_name == 'push'
-    needs: check
+    needs: [check, approval-is-on]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: production # waits here for the owner
