@@ -51,12 +51,16 @@ Do these in order. Step 1 comes first because without it nothing waits for you.
    - Deployment branches: Selected branches, `main`.
 
    Every run checks these settings (`approval-is-on`) and stops if one is missing.
-2. **The Cloudflare token.** In Cloudflare: Manage account > Account API tokens > Create Token, with "Edit Cloudflare Workers", for your account only. Back in the `production` environment, add two **environment** secrets (not repository secrets): `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
-3. **First deployment.** In Actions, open the waiting run, read it and approve. Its log ends with the service's address, called ADDRESS below. If it says that a workers.dev subdomain is missing, open Workers & Pages in Cloudflare once, then run it again.
-4. **Your sign-in.** On GitHub: your profile picture > Settings > Developer settings > OAuth Apps > New. Homepage URL is ADDRESS, callback URL is ADDRESS followed by `/callback`. Generate a client secret.
-5. **The solidtime key.** In solidtime: Profile Settings > Create API Token.
-6. **The keys go in Cloudflare.** Workers & Pages > agent-proxy > Settings > Variables and Secrets. Add three, each with the type Secret: `SOLIDTIME_API_TOKEN`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`. Deployments keep them.
-7. **Claude.** On the web: Customize > Connectors > Add > Add custom connector, with ADDRESS followed by `/mcp`. Choose OAuth, and Automatic registration (DCR) if asked. Then sign in with GitHub.
+2. **The Cloudflare token.** In Cloudflare: Manage account > Account API tokens > Create Token, with "Edit Cloudflare Workers", for one account only. Then in this repository: Settings > Environments > production > Environment secrets. Add two, with exactly these names (not as variables, and not as repository secrets):
+   - `CLOUDFLARE_API_TOKEN`
+   - `CLOUDFLARE_ACCOUNT_ID`
+3. **First deployment.** In Actions, open the waiting run, read it and approve. It creates the Worker, which has no address yet.
+4. **The address.** In Cloudflare: Workers & Pages > agent-proxy > Settings > Domains & Routes > Add > Custom Domain. The domain must already be in this Cloudflare account. It is called ADDRESS below, starting with `https://`. Deployments leave it as it is.
+5. **A smaller token.** Make a new token with the role Editor on the agent-proxy Worker only, put it in `CLOUDFLARE_API_TOKEN` in place of the first one, and delete the first one. It can update this Worker and nothing else in the account. The first token had to be wider, because creating a Worker needs more.
+6. **Your sign-in.** On GitHub: your profile picture > Settings > Developer settings > OAuth Apps > New. Homepage URL is ADDRESS, callback URL is ADDRESS followed by `/callback`. Generate a client secret.
+7. **The solidtime key.** In solidtime: Profile Settings > Create API Token.
+8. **The keys go in Cloudflare.** Workers & Pages > agent-proxy > Settings > Variables and Secrets. Add three, each with the type Secret: `SOLIDTIME_API_TOKEN`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`. Deployments keep them.
+9. **Claude.** On the web: Customize > Connectors > Add > Add custom connector, with ADDRESS followed by `/mcp`. Choose OAuth, and Automatic registration (DCR) if asked. Then sign in with GitHub.
 
 ## Add an app
 

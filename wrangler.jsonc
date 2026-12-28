@@ -3,7 +3,7 @@
 	"name": "agent-proxy",
 	"main": "src/index.ts",
 	"compatibility_date": "2026-12-20",
-	"workers_dev": true,
+	"workers_dev": false, // the only address is the custom domain, which the owner adds in Cloudflare. Deployments leave it alone
 	"preview_urls": false, // no extra addresses for code that is not on main
 	// Holds sign-ins. There is no id on purpose: the first deploy creates it.
 	"kv_namespaces": [{ "binding": "OAUTH_KV" }],
