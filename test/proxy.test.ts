@@ -7,22 +7,25 @@ import { github, githubOrg } from "../src/apps/github";
 import { solidtime } from "../src/apps/solidtime";
 import { runOperation as runGated } from "../src/gate";
 import worker from "../src/index";
-import { type AppModule, type Env, type Group, GROUPS } from "../src/types";
+import { type AppModule, type Env, type Level, LEVELS } from "../src/types";
 import permissionsFile from "../permissions.ts?raw";
 
 const env = testEnv as unknown as Env;
 const OWNER = 4242;
 vi.mock("../permissions", async (original) => {
 	const real = await original<typeof import("../permissions")>();
-	const all = (names: string[], value: boolean) => Object.fromEntries(names.map((name) => [name, value]));
+	const all = (switches: object, value: boolean) => Object.fromEntries(Object.keys(switches).map((name) => [name, value]));
 	return {
 		...real,
 		OWNER_GITHUB_ID: 4242,
 		PERMISSIONS: {
 			solidtime: {
 				enabled: true,
-				read: all(Object.keys(real.PERMISSIONS.solidtime.read), true),
-				write: all(Object.keys(real.PERMISSIONS.solidtime.write), false),
+				actions: Object.fromEntries(
+					Object.entries(real.PERMISSIONS.solidtime.actions).map(([area, levels]) => [
+						area, Object.fromEntries(Object.entries(levels).map(([level, switches]) => [level, all(switches, level === "read")])),
+					]),
+				),
 				settings: { organization: "" },
 			},
 		},
@@ -43,9 +46,17 @@ let answers: Record<string, () => Response | Promise<Response>>;
 let githubId: number;
 
 const KEYS = { SOLIDTIME_API_TOKEN: KEY } as unknown as Env;
-const allow = (part: Partial<Permissions[string]>): Permissions => ({
-	solidtime: { enabled: true, read: {}, write: {}, settings: {}, ...part },
-});
+/** Permissions for one app with these switches, each under its own area and level unless said otherwise. */
+const only = (app: AppModule, switches: Record<string, unknown>, more: Partial<Permissions[string]> = {}): Permissions => {
+	const actions: Record<string, any> = {};
+	for (const [name, value] of Object.entries(switches)) {
+		const { area, level } = app.operations[name]!;
+		((actions[area!] ??= {})[level] ??= {})[name] = value;
+	}
+	return { [app.id]: { enabled: true, actions, settings: {}, ...more } };
+};
+const allow = (...names: string[]) => only(solidtime, Object.fromEntries(names.map((name) => [name, true])));
+const everything = (app: AppModule) => only(app, Object.fromEntries(Object.keys(app.operations).map((name) => [name, true])));
 const runOperation = (name: string, args: unknown, keys: Env = KEYS, permissions?: Permissions, app: AppModule = solidtime) =>
 	runGated(app, name, args, keys, permissions);
 /** What a reading operation may use: GET, or fixed questions where the app needs them. */
@@ -188,7 +199,7 @@ describe("what Claude can do", () => {
 		expect(hello.serverInfo.name).toBe("agent-proxy");
 		const { tools } = await mcp(token, "tools/list");
 		expect(tools.map((t: any) => t.name).sort()).toEqual(
-			Object.entries(solidtime.operations).filter(([, o]) => o.group === "read").map(([n]) => `solidtime_${n}`).sort(),
+			Object.entries(solidtime.operations).filter(([, o]) => o.level === "read").map(([n]) => `solidtime_${n}`).sort(),
 		);
 		expect(tools.every((t: any) => t.annotations.readOnlyHint === true)).toBe(true);
 		expect(hello.instructions).toContain("switched the rest off");
@@ -213,18 +224,20 @@ describe("what Claude can do", () => {
 	});
 
 	it("refuses unless the permission is exactly true, in the right place", async () => {
+		const placed = (area: string, level: Level, name: string): Permissions => ({ solidtime: { enabled: true, actions: { [area]: { [level]: { [name]: true } } }, settings: {} } });
 		const refused: [string, Permissions][] = [
-			["delete_everything", allow({ delete: { delete_everything: true } })],
-			["delete_tag", allow({ write: { delete_tag: true } })],
-			["delete_tag", allow({ delete: { delete_tag: false } })],
-			["get_account", allow({ settings: { get_account: true as never } })],
-			["constructor", allow({ read: { constructor: true } as never })],
+			["delete_everything", placed("time", "delete", "delete_everything")],
+			["constructor", placed("time", "read", "constructor")],
 			["get_account", {}],
-			["get_account", allow({})],
-			["get_account", allow({ enabled: false, read: { get_account: true } })],
-			["get_account", allow({ read: { get_account: "true" as never } })],
-			["get_account", { otherapp: allow({ read: { get_account: true } }).solidtime! }],
-			["create_time_entry", allow({ read: { create_time_entry: true } })],
+			["get_account", allow()],
+			["get_account", allow("list_tags")],
+			["get_account", only(solidtime, { get_account: false })],
+			["get_account", only(solidtime, { get_account: "true" })],
+			["get_account", only(solidtime, { get_account: true }, { enabled: false })],
+			["get_account", { otherapp: allow("get_account").solidtime! }],
+			["delete_tag", placed("projects", "write", "delete_tag")], // the wrong level
+			["delete_tag", placed("time", "delete", "delete_tag")], // the wrong area
+			["create_time_entry", placed("time", "read", "create_time_entry")],
 		];
 		for (const [name, permissions] of refused) {
 			await expect(runOperation(name, { ...PERIOD, billable: true }, KEYS, permissions), name).rejects.toThrow("Refused");
@@ -241,7 +254,7 @@ describe("what Claude can do", () => {
 				reach: { ...solidtime.operations.list_tags!, routes: ["GET /things"], run: (_, call) => call("GET /secrets") },
 			},
 		};
-		const permissions = { ...allow({ read: { get_account: true } }), other: { enabled: true, read: { look: true, reach: true }, settings: {} } };
+		const permissions = { ...allow("get_account"), ...everything(other) };
 		const keys = { ...KEYS, OTHER_KEY: "other-key" } as Env;
 		answers["GET https://other.example/things"] = () => Response.json({ fine: true });
 		expect(await runOperation("look", {}, keys, permissions, other)).toEqual({ fine: true });
@@ -256,12 +269,16 @@ describe("what Claude can do", () => {
 		expect(Object.keys(PERMISSIONS).sort()).toEqual(APPS.map((app) => app.id).sort());
 		for (const app of APPS) {
 			const own = (PERMISSIONS as Permissions)[app.id]!;
-			for (const group of Object.keys(GROUPS) as Group[]) {
-				const names = Object.entries(app.operations).filter(([, operation]) => operation.group === group).map(([name]) => name);
-				expect(Object.keys(own[group] ?? {}).sort(), `${app.id} ${group}`).toEqual(names.sort());
+			expect(Object.keys(own.actions).sort(), app.id).toEqual(Object.keys(app.areas).sort());
+			for (const area of Object.keys(app.areas)) {
+				expect(Object.keys(LEVELS)).toEqual(expect.arrayContaining(Object.keys(own.actions[area]!)));
+				for (const level of Object.keys(LEVELS) as Level[]) {
+					const names = Object.entries(app.operations).filter(([, o]) => o.area === area && o.level === level).map(([name]) => name);
+					expect(Object.keys(own.actions[area]![level] ?? {}).sort(), `${app.id} ${area} ${level}`).toEqual(names.sort());
+				}
 			}
 			for (const operation of Object.values(app.operations)) {
-				if (operation.group === "read") for (const route of operation.routes) expect(route).toMatch(readOnly(app));
+				if (operation.level === "read") for (const route of operation.routes) expect(route).toMatch(readOnly(app));
 			}
 			for (const route of app.prepare.routes) expect(route).toMatch(readOnly(app));
 			for (const query of app.readQueries ?? []) expect(query).toMatch(/^query (?!.*(mutation|subscription))/s);
@@ -274,7 +291,7 @@ describe("what Claude can do", () => {
 		let checked = 0;
 		for (const line of permissionsFile.split("\n")) {
 			current = app[line as keyof typeof app] ?? current;
-			const [, name, comment = ""] = line.match(/^\t\t\t(\w+): (?:true|false),(?:\s*\/\/ (.*))?$/) ?? [];
+			const [, name, comment = ""] = line.match(/^\t{5}(\w+): (?:true|false),(?:\s*\/\/ (.*))?$/) ?? [];
 			if (!name) continue;
 			const shown = comment.match(/^[A-Z]{4,}(, [A-Z]{4,})*(?=\.|$)/)?.[0].split(", ") ?? [];
 			expect(shown, `${current!.id} ${name}`).toEqual([...(current!.operations[name]!.marks ?? [])]);
@@ -283,12 +300,12 @@ describe("what Claude can do", () => {
 		expect(checked).toBe(APPS.flatMap((a) => Object.keys(a.operations)).length);
 	});
 
-	it("puts everything that deletes, emails, or touches people and keys in the right group", () => {
-		for (const [name, { routes, group, marks = [] }] of Object.entries(solidtime.operations)) {
+	it("puts everything that deletes, emails, or touches people and keys at the right level", () => {
+		for (const [name, { routes, level, marks = [] }] of Object.entries(solidtime.operations)) {
 			const uses = (pattern: RegExp) => routes.some((route) => pattern.test(route));
-			expect(uses(/^DELETE |\/revoke$/), name).toBe(group === "delete");
-			if (uses(/\/(invitations|invite-placeholder)\b/) && uses(/^POST /)) expect([group, marks], name).toEqual(["share", expect.arrayContaining(["EMAILS"])]);
-			if (uses(/\/(export|download|download-e-invoice)$/)) expect(group, name).toBe("share");
+			expect(uses(/^DELETE |\/revoke$/), name).toBe(level === "delete");
+			if (uses(/\/(invitations|invite-placeholder)\b/) && uses(/^POST /)) expect([level, marks], name).toEqual(["share", expect.arrayContaining(["EMAILS"])]);
+			if (uses(/\/(export|download|download-e-invoice)$/)) expect(level, name).toBe("share");
 			if (uses(/api-tokens/)) expect(marks, name).toContain("KEYS");
 			if (uses(/\/members?\b/)) expect(marks, name).toContain("OTHERS");
 			// The answer to this would hold a key without limits.
@@ -335,8 +352,8 @@ describe("GitHub commits", () => {
 	const WEEK = { start: "2026-12-14T08:00:00Z", end: "2026-12-21T08:00:00Z" };
 	const TOKENS = { GITHUB_COMMITS_TOKEN: "test-github-token" } as unknown as Env;
 	const reading: Permissions = {
-		github: { enabled: true, read: { list_my_commits: true }, settings: {} },
-		github_org: { enabled: true, read: { list_my_commits: true }, settings: {} },
+		...only(github, { list_my_commits: true }),
+		...only(githubOrg, { list_my_commits: true }),
 	};
 	const done = { hasNextPage: false, endCursor: null };
 	const repo = (name: string, pushedAt: string | null = "2026-12-20T00:00:00Z") => ({ id: `R_${name}`, nameWithOwner: `example/${name}`, pushedAt });
@@ -453,9 +470,7 @@ describe("GitHub commits", () => {
 
 	describe("the other switches", () => {
 		const API = "https://api.github.com";
-		const every: Permissions = {
-			github: { enabled: true, read: Object.fromEntries(Object.keys(github.operations).map((name) => [name, true])), settings: {} },
-		};
+		const every = everything(github);
 		const look = (name: string, args: unknown) => runOperation(name, args, TOKENS, every, github) as Promise<any>;
 		const answer = (path: string, body: unknown) => (answers[`GET ${API}${path}`] = () => Response.json(body as object));
 		beforeEach(() => {
@@ -533,7 +548,7 @@ describe("GitHub commits", () => {
 describe("changes, once switched on", () => {
 	const TIME = `${API}/organizations/${ORG}/time-entries`;
 	const WITHIN = { period_start: PERIOD.start, period_end: PERIOD.end };
-	const every = allow(Object.fromEntries((["read", "write", "delete", "share", "admin"] as const).map((group) => [group, Object.fromEntries(Object.entries(solidtime.operations).filter(([, o]) => o.group === group).map(([name]) => [name, true]))])));
+	const every = everything(solidtime);
 
 	it("changes and deletes only the owner's own time, though solidtime would allow more", async () => {
 		answers[`GET ${TIME}`] = () => Response.json({ data: [{ id: ENTRY }] });
@@ -576,7 +591,7 @@ describe("changes, once switched on", () => {
 
 	it("adds a time entry only for the owner", async () => {
 		answers[`POST ${API}/organizations/${ORG}/time-entries`] = () => Response.json({ data: { id: ENTRY } });
-		await runOperation("create_time_entry", { ...PERIOD, billable: true, member_id: "someone-else" }, KEYS, allow({ write: { create_time_entry: true } }));
+		await runOperation("create_time_entry", { ...PERIOD, billable: true, member_id: "someone-else" }, KEYS, allow("create_time_entry"));
 		expect(JSON.parse(calls.at(-1)!.body)).toEqual({ ...PERIOD, billable: true, member_id: MEMBER });
 	});
 
@@ -589,7 +604,7 @@ describe("changes, once switched on", () => {
 			"create_draft_invoice",
 			{ invoice_recipient_id: ENTRY, reference: "INV-2", date: "2026-12-28", lines: [{ name: "Work", unit_price: 100, quantity: 1 }] },
 			KEYS,
-			allow({ write: { create_draft_invoice: true } }),
+			allow("create_draft_invoice"),
 		);
 		expect(JSON.parse(calls.at(-1)!.body)).toMatchObject({ seller_name: "Me", seller_vatin: "SECRET-TAX", currency: "CAD", reference: "INV-2" });
 		expect(JSON.stringify(result)).not.toContain("SECRET");
@@ -602,7 +617,7 @@ describe("changes, once switched on", () => {
 		answers[`GET ${API}/organizations/${ORG}/invoice-settings`] = () => Response.json({ data: { seller_name: "Me" } });
 		answers[`POST ${API}/organizations/${ORG}/invoices`] = () => Response.json({ data: { id: ENTRY, status: "sent", entries: [] } });
 		const invoice = { invoice_recipient_id: ENTRY, reference: "INV-3", date: "2026-12-28", lines: [{ name: "Work", unit_price: 100, quantity: 1 }] };
-		const permissions = allow({ write: { create_draft_invoice: true } });
+		const permissions = allow("create_draft_invoice");
 		expect(await runOperation("create_draft_invoice", invoice, KEYS, permissions)).toHaveProperty("warning");
 	});
 });

@@ -4,13 +4,15 @@ import { type AppModule, type Caller, type Env, type Route, SafeError } from "./
 
 const TIMEOUT_MS = 15_000;
 
-/** Refuses unless permissions.ts says exactly true, in the group that matches what the operation does. */
+/** Refuses unless permissions.ts says exactly true, under the operation's own area and level. */
 export function isAllowed(app: AppModule, name: string, permissions: Permissions = PERMISSIONS): boolean {
 	if (!Object.hasOwn(app.operations, name) || !Object.hasOwn(permissions, app.id)) return false;
 	const own = permissions[app.id]!;
-	const { group } = app.operations[name]!;
-	const switches = Object.hasOwn(own, group) ? own[group] : undefined;
-	return own.enabled === true && switches !== undefined && Object.hasOwn(switches, name) && switches[name] === true;
+	const { area, level } = app.operations[name]!;
+	if (own.enabled !== true || area === undefined || !Object.hasOwn(own.actions, area)) return false;
+	const levels = own.actions[area]!;
+	const switches = Object.hasOwn(levels, level) ? levels[level]! : {};
+	return Object.hasOwn(switches, name) && switches[name] === true;
 }
 
 export async function runOperation(

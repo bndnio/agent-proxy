@@ -8,10 +8,10 @@ const ABOUT =
 	"The owner chooses what is listed here. These apps can do more, but the owner has switched the rest off. " +
 	"If something you're asked for isn't listed, say that it's switched off or not available in this proxy, and don't look for a way around it.";
 
-/** Tells the agent what to watch out for, from the group and marks. */
-function describe({ description, group, marks = [] }: Operation<any>): string {
-	const warnings = [...(group === "delete" ? ["deletes or removes for good"] : []), ...marks.map((mark) => MARKS[mark])];
-	if (group === "read" || warnings.length === 0) return description;
+/** Tells the agent what to watch out for, from the level and marks. */
+function describe({ description, level, marks = [] }: Operation<any>): string {
+	const warnings = [...(level === "delete" ? ["deletes or removes for good"] : []), ...marks.map((mark) => MARKS[mark])];
+	if (level === "read" || warnings.length === 0) return description;
 	return `${description} Check with the owner before calling this. It ${warnings.join("; ")}.`;
 }
 
@@ -29,9 +29,9 @@ export function mcpHandler(env: Env) {
 						description: describe(operation),
 						inputSchema: operation.input,
 						annotations: {
-							readOnlyHint: operation.group === "read",
-							destructiveHint: operation.group === "delete" || operation.marks?.includes("PERMANENT") === true,
-							openWorldHint: operation.group === "share",
+							readOnlyHint: operation.level === "read",
+							destructiveHint: operation.level === "delete" || operation.marks?.includes("PERMANENT") === true,
+							openWorldHint: operation.level === "share",
 						},
 					},
 					async (args: unknown) => {

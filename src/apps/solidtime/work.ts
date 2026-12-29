@@ -42,9 +42,9 @@ const REPORTS = "POST /organizations/{organization}/reports";
 const saveReport = async ({ name, description, ...properties }: any, member_ids: string[] | null, call: Caller, me: Me) =>
 	one([...REPORT, "properties"])(await inOrganization(call, me)(REPORTS, { body: { name, description, is_public: false, properties: { ...properties, member_ids } } }));
 
-export const work: Operations = {
+export const projects: Operations = {
 	list_projects: simple({
-		group: "read",
+		level: "read",
 		title: "List projects",
 		description: "Projects with their client and rate. billable_rate is in cents per hour. Times are in seconds.",
 		input: z.object({ page, archived }),
@@ -52,7 +52,7 @@ export const work: Operations = {
 		show: many(PROJECT.filter((field) => field !== "color" && field !== "is_public")),
 	}),
 	get_project: simple({
-		group: "read",
+		level: "read",
 		title: "Get one project",
 		description: "One project with its client and rate. billable_rate is in cents per hour. Times are in seconds.",
 		input: z.object({ project_id: id }),
@@ -60,7 +60,7 @@ export const work: Operations = {
 		show: one(PROJECT),
 	}),
 	create_project: simple({
-		group: "write",
+		level: "write",
 		title: "Add a project",
 		description: "Adds a project. is_public makes it visible to everyone in the organization.",
 		input: z.object({
@@ -71,7 +71,7 @@ export const work: Operations = {
 		show: one(PROJECT),
 	}),
 	update_project: {
-		group: "write",
+		level: "write",
 		title: "Change a project",
 		description: "Changes a project's name, color, client, estimate or status, but not its rate. Give only what should change. A new client also applies to the project's past time.",
 		input: z.object({
@@ -82,7 +82,7 @@ export const work: Operations = {
 		run: changeProject,
 	},
 	change_project_rate: {
-		group: "write",
+		level: "write",
 		marks: ["MONEY", "PERMANENT"],
 		title: "Change a project's rate",
 		description: "Changes a project's hourly rate. solidtime applies it to the project's past time as well.",
@@ -91,7 +91,7 @@ export const work: Operations = {
 		run: changeProject,
 	},
 	delete_project: simple({
-		group: "delete",
+		level: "delete",
 		title: "Delete a project",
 		description: "Deletes a project. solidtime refuses while it has tasks or time.",
 		input: z.object({ project_id: id }),
@@ -99,7 +99,7 @@ export const work: Operations = {
 	}),
 
 	list_clients: simple({
-		group: "read",
+		level: "read",
 		title: "List clients",
 		description: "Client names and IDs.",
 		input: z.object({ page, archived }),
@@ -107,7 +107,7 @@ export const work: Operations = {
 		show: many(CLIENT),
 	}),
 	create_client: simple({
-		group: "write",
+		level: "write",
 		title: "Add a client",
 		description: "Adds a client.",
 		input: z.object({ name }),
@@ -115,7 +115,7 @@ export const work: Operations = {
 		show: one(CLIENT),
 	}),
 	update_client: simple({
-		group: "write",
+		level: "write",
 		title: "Change a client",
 		description: "Renames, archives or restores a client. Always give the name, even if it stays the same.",
 		input: z.object({ client_id: id, name, is_archived: z.boolean().optional() }),
@@ -123,7 +123,7 @@ export const work: Operations = {
 		show: one(CLIENT),
 	}),
 	delete_client: simple({
-		group: "delete",
+		level: "delete",
 		title: "Delete a client",
 		description: "Deletes a client. solidtime refuses while it has projects.",
 		input: z.object({ client_id: id }),
@@ -131,7 +131,7 @@ export const work: Operations = {
 	}),
 
 	list_tasks: simple({
-		group: "read",
+		level: "read",
 		title: "List tasks",
 		description: "Task names and the project each belongs to.",
 		input: z.object({ page, project_id: id.optional(), done: z.enum(["true", "false", "all"]).default("false") }),
@@ -139,7 +139,7 @@ export const work: Operations = {
 		show: many(TASK),
 	}),
 	create_task: simple({
-		group: "write",
+		level: "write",
 		title: "Add a task",
 		description: "Adds a task to a project.",
 		input: z.object({ project_id: id, name, estimated_time: seconds.optional() }),
@@ -147,7 +147,7 @@ export const work: Operations = {
 		show: one(TASK),
 	}),
 	update_task: simple({
-		group: "write",
+		level: "write",
 		title: "Change a task",
 		description: "Renames a task, changes its estimate, or marks it done or not done. Always give the name, even if it stays the same.",
 		input: z.object({ task_id: id, name, is_done: z.boolean().optional(), estimated_time: seconds.optional() }),
@@ -155,7 +155,7 @@ export const work: Operations = {
 		show: one(TASK),
 	}),
 	delete_task: simple({
-		group: "delete",
+		level: "delete",
 		title: "Delete a task",
 		description: "Deletes a task. solidtime refuses while it has time.",
 		input: z.object({ task_id: id }),
@@ -163,7 +163,7 @@ export const work: Operations = {
 	}),
 
 	list_tags: simple({
-		group: "read",
+		level: "read",
 		title: "List tags",
 		description: "Tag names and IDs.",
 		input: z.object({ page }),
@@ -171,7 +171,7 @@ export const work: Operations = {
 		show: many(TAG),
 	}),
 	create_tag: simple({
-		group: "write",
+		level: "write",
 		title: "Add a tag",
 		description: "Adds a tag.",
 		input: z.object({ name }),
@@ -179,7 +179,7 @@ export const work: Operations = {
 		show: one(TAG),
 	}),
 	update_tag: simple({
-		group: "write",
+		level: "write",
 		title: "Rename a tag",
 		description: "Renames a tag everywhere it is used.",
 		input: z.object({ tag_id: id, name }),
@@ -187,15 +187,17 @@ export const work: Operations = {
 		show: one(TAG),
 	}),
 	delete_tag: simple({
-		group: "delete",
+		level: "delete",
 		title: "Delete a tag",
 		description: "Deletes a tag. solidtime refuses while time uses it.",
 		input: z.object({ tag_id: id }),
 		route: "DELETE /organizations/{organization}/tags/{tag}",
 	}),
+};
 
+export const goals: Operations = {
 	list_goals: simple({
-		group: "read",
+		level: "read",
 		marks: ["OTHERS"],
 		title: "List goals",
 		description: "Time goals and their progress: the owner's, and those for the organization.",
@@ -204,7 +206,7 @@ export const work: Operations = {
 		show: many(GOAL),
 	}),
 	get_goal: simple({
-		group: "read",
+		level: "read",
 		marks: ["OTHERS"],
 		title: "Get one goal",
 		description: "One time goal and its progress.",
@@ -213,7 +215,7 @@ export const work: Operations = {
 		show: one(GOAL),
 	}),
 	create_goal: simple({
-		group: "write",
+		level: "write",
 		title: "Add a goal",
 		description: "Adds a time goal, for the owner (personal) or for everyone in the organization.",
 		input: z.object({ name, type: z.enum(["personal", "organization"]), ...goal }),
@@ -221,7 +223,7 @@ export const work: Operations = {
 		show: one(GOAL),
 	}),
 	update_goal: simple({
-		group: "write",
+		level: "write",
 		title: "Change a goal",
 		description: "Changes or archives a time goal. Give only what should change, but filters are replaced as a whole.",
 		input: z.object({ goal_id: id, ...z.object({ name, ...goal, is_archived: z.boolean() }).partial().shape }),
@@ -229,15 +231,17 @@ export const work: Operations = {
 		show: one(GOAL),
 	}),
 	delete_goal: simple({
-		group: "delete",
+		level: "delete",
 		title: "Delete a goal",
 		description: "Deletes a time goal.",
 		input: z.object({ goal_id: id }),
 		route: "DELETE /organizations/{organization}/goals/{goal}",
 	}),
+};
 
+export const reports: Operations = {
 	list_reports: simple({
-		group: "read",
+		level: "read",
 		title: "List saved reports",
 		description: "Saved reports, and whether each has a public link. The links themselves are left out.",
 		input: z.object({ page }),
@@ -245,7 +249,7 @@ export const work: Operations = {
 		show: many(REPORT),
 	}),
 	get_report: simple({
-		group: "read",
+		level: "read",
 		title: "Get a saved report's settings",
 		description: "What one saved report covers: period, filters and grouping. Use summarize_time for the numbers.",
 		input: z.object({ report_id: id }),
@@ -253,7 +257,7 @@ export const work: Operations = {
 		show: one([...REPORT, "properties"]),
 	}),
 	create_report: {
-		group: "write",
+		level: "write",
 		title: "Save a report",
 		description: "Saves a report of the owner's own time in a period. It has no public link.",
 		input: z.object(report),
@@ -261,7 +265,7 @@ export const work: Operations = {
 		run: (args, call, me) => saveReport(args, [me.memberId], call, me),
 	},
 	create_team_report: {
-		group: "write",
+		level: "write",
 		marks: ["OTHERS"],
 		title: "Save a report of the team's time",
 		description: "Saves a report of everyone's time in a period, or of the members given. It has no public link.",
@@ -270,7 +274,7 @@ export const work: Operations = {
 		run: ({ member_ids, ...args }, call, me) => saveReport(args, member_ids ?? null, call, me),
 	},
 	update_report: simple({
-		group: "write",
+		level: "write",
 		title: "Rename a saved report",
 		description: "Changes a saved report's name or description.",
 		input: z.object({ report_id: id, name: name.optional(), description: z.string().max(5000).nullable().optional() }),
@@ -278,14 +282,14 @@ export const work: Operations = {
 		show: one(REPORT),
 	}),
 	delete_report: simple({
-		group: "delete",
+		level: "delete",
 		title: "Delete a saved report",
 		description: "Deletes a saved report and its public link. The time in it stays.",
 		input: z.object({ report_id: id }),
 		route: "DELETE /organizations/{organization}/reports/{report}",
 	}),
 	share_report: simple({
-		group: "share",
+		level: "share",
 		marks: ["OTHERS", "PUBLIC"],
 		title: "Give a report a public link",
 		description: "Makes a link that lets anyone see a saved report without signing in, until the date given. Returns the link.",
@@ -295,7 +299,7 @@ export const work: Operations = {
 		show: one([...REPORT, "shareable_link"]),
 	}),
 	stop_sharing_report: simple({
-		group: "share",
+		level: "share",
 		title: "Take a report's public link away",
 		description: "Makes a saved report private again. Its public link stops working.",
 		input: z.object({ report_id: id }),

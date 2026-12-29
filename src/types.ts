@@ -25,15 +25,15 @@ export interface CallOptions {
 /** Sends one request to the app. The key is added outside the module, which never sees it. */
 export type Caller = (route: Route, options?: CallOptions) => Promise<any>;
 
-/** What an operation does to the app. permissions.ts has the same groups. */
-export const GROUPS = {
+/** What an operation does to the app. Reading is the least, and each of the others is allowed on its own. */
+export const LEVELS = {
 	read: "only looks",
 	write: "adds or changes something",
 	delete: "deletes or removes something, for good",
 	share: "reaches other people, or makes a link that works without signing in",
 	admin: "manages the account, the team, the settings or the plan",
 } as const;
-export type Group = keyof typeof GROUPS;
+export type Level = keyof typeof LEVELS;
 
 /** What the owner should know before allowing an operation. permissions.ts shows the same words in capitals. */
 export const MARKS = {
@@ -49,8 +49,10 @@ export const MARKS = {
 export type Mark = keyof typeof MARKS;
 
 export interface Operation<Context> {
-	/** Must match the group it is listed under in permissions.ts. A "read" can only use GET, or the app's `readQueries`. */
-	group: Group;
+	/** What it's about, such as time or invoices. Set by inAreas. permissions.ts has the same areas and levels. */
+	area?: string;
+	/** A "read" can only use GET, or the app's `readQueries`. */
+	level: Level;
 	marks?: readonly Mark[];
 	title: string;
 	description: string;
@@ -75,7 +77,21 @@ export interface AppModule<Context = any> {
 	readQueries?: readonly string[];
 	/** Runs before every operation, for example to find out whose account this is. */
 	prepare: { routes: readonly Route[]; run(call: Caller, settings: Readonly<Record<string, string>>): Promise<Context> };
+	/** The areas its operations are in, with a title for each. */
+	areas: Record<string, string>;
 	operations: Record<string, Operation<Context>>;
+}
+
+/** Puts operations in areas. An operation's name must be the only one in the whole app. */
+export function inAreas<Context>(areas: Record<string, { title: string; operations: Record<string, Operation<Context>> }>) {
+	const operations: Record<string, Operation<Context>> = {};
+	for (const [area, { operations: own }] of Object.entries(areas)) {
+		for (const [name, operation] of Object.entries(own)) {
+			if (Object.hasOwn(operations, name)) throw new Error(`Two operations are called ${name}.`);
+			operations[name] = { ...operation, area };
+		}
+	}
+	return { areas: Object.fromEntries(Object.entries(areas).map(([area, { title }]) => [area, title])), operations };
 }
 
 /** An error whose message is safe to show to an agent. */

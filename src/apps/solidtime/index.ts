@@ -1,11 +1,11 @@
 /** solidtime (time tracking). Its keys can't be limited, so every limit is in this proxy. */
-import { type AppModule, SafeError } from "../../types";
-import { account } from "./account";
+import { type AppModule, inAreas, SafeError } from "../../types";
+import { account, files, organization } from "./account";
 import { invoices } from "./invoices";
 import type { Me } from "./shared";
-import { team } from "./team";
+import { members, teamTime } from "./team";
 import { time } from "./time";
-import { work } from "./work";
+import { goals, projects, reports } from "./work";
 
 export const solidtime: AppModule<Me> = {
 	id: "solidtime",
@@ -29,5 +29,16 @@ export const solidtime: AppModule<Me> = {
 			return { organization: matches[0].organization, memberId: matches[0].id };
 		},
 	},
-	operations: { ...account, ...time, ...work, ...invoices, ...team },
+	...inAreas({
+		time: { title: "Your time", operations: time },
+		projects: { title: "Projects, clients, tasks and tags", operations: projects },
+		invoices: { title: "Invoices", operations: invoices },
+		reports: { title: "Saved reports", operations: reports },
+		goals: { title: "Goals", operations: goals },
+		team_time: { title: "The team's time", operations: teamTime },
+		members: { title: "Members and invitations", operations: members },
+		account: { title: "Your account and keys", operations: account },
+		organization: { title: "The organization and its plan", operations: organization },
+		files: { title: "Imports and exports", operations: files },
+	}),
 };

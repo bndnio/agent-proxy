@@ -27,7 +27,7 @@ async function lastDeployed() {
 
 /**
  * Every setting in permissions.ts at a commit, as "solidtime / create_time_entry" = "false".
- * An action's group is left out of its name, so moving it to another group isn't shown as a new action.
+ * Where an action is in the file is left out, so moving it isn't shown as a new action.
  */
 async function settingsAt(sha) {
 	let source;
@@ -42,7 +42,7 @@ async function settingsAt(sha) {
 	const found = new Map();
 	const walk = (value, path) => {
 		if (value !== null && typeof value === "object") for (const key of Object.keys(value)) walk(value[key], [...path, key]);
-		else found.set((typeof value === "boolean" && path.length === 3 ? [path[0], path[2]] : path).join(" / "), JSON.stringify(value));
+		else found.set((typeof value === "boolean" ? [path[0], path.at(-1)] : path).join(" / "), JSON.stringify(value));
 	};
 	walk({ ...PERMISSIONS, "Who may sign in": OWNER_GITHUB_ID, "Where sign-ins go": ALLOWED_REDIRECT_URIS }, []);
 	return found;
@@ -54,7 +54,7 @@ function notesAt(sha) {
 	let app;
 	for (const line of git("show", `${sha}:permissions.ts`).split("\n")) {
 		app = line.match(/^\t(\w+): \{$/)?.[1] ?? app;
-		const [, name, note] = line.match(/^\t\t\t(\w+): (?:true|false),\s*\/\/ (.*)$/) ?? [];
+		const [, name, note] = line.match(/^\t{5}(\w+): (?:true|false),\s*\/\/ (.*)$/) ?? [];
 		if (name) notes.set(`${app} / ${name}`, note);
 	}
 	return notes;

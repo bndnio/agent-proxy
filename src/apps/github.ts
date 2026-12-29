@@ -8,7 +8,7 @@
  * organization. Which private repositories each can see is chosen in the token.
  */
 import { z } from "zod";
-import { type AppModule, type Caller, type Mark, type Operation, type Route, SafeError } from "../types";
+import { type AppModule, type Caller, inAreas, type Mark, type Operation, type Route, SafeError } from "../types";
 
 const MAX_DAYS = 35;
 const MAX_CALLS = 40; // Cloudflare's free plan allows 50 for one request
@@ -74,7 +74,7 @@ const timestamp = z
 
 const myCommits: Record<string, Operation<Me>> = {
 	list_my_commits: {
-		group: "read",
+		level: "read",
 		title: "List the owner's commits",
 		description: `The owner's own commits in a period of up to ${MAX_DAYS} days, oldest first, with repository, branch, times and message. The period goes by commit date, which a rebase changes; authored_at is when the work was first committed. Includes branches that aren't merged. Leaves out branches that were deleted, and commits made with an email address that isn't linked to the owner's GitHub account. If incomplete is true, some commits may be missing: ask for a shorter period.`,
 		input: z
@@ -195,7 +195,7 @@ const commit = (c: any) => ({
 	message: c.commit?.message?.slice(0, MESSAGE_LENGTH),
 });
 const FILE = ["filename", "previous_filename", "status", "additions", "deletions"];
-const files = (list: any[] = []) => list.map((file) => pick(file, FILE));
+const fileNames = (list: any[] = []) => list.map((file) => pick(file, FILE));
 /** The changed lines of each file, up to MAX_CODE in all. */
 const code = (list: any[] = []) => {
 	let left = MAX_CODE;
@@ -222,7 +222,7 @@ function look(options: {
 	const { input = {}, route, params = [], paged, show, ...rest } = options;
 	return {
 		...rest,
-		group: "read",
+		level: "read",
 		input: z.object({ repository, ...input, ...(paged ? more : {}) }),
 		routes: [route],
 		run: async ({ repository, ...args }, call) => {
@@ -238,9 +238,9 @@ function look(options: {
 	};
 }
 
-const everythingElse: Record<string, Operation<Me>> = {
+const repositories: Record<string, Operation<Me>> = {
 	list_repositories: {
-		group: "read",
+		level: "read",
 		title: "List repositories",
 		description: "The repositories this token can see: name, description, whether private, and last push. Public ones are always included.",
 		input: z.object(more),
@@ -287,6 +287,9 @@ const everythingElse: Record<string, Operation<Me>> = {
 		route: `GET ${REPO}/dependency-graph/sbom`,
 		show: (answer) => ({ items: (answer?.sbom?.packages ?? []).slice(0, 1000).map((p: any) => ({ name: p.name, version: p.versionInfo })), total: answer?.sbom?.packages?.length ?? 0 }),
 	}),
+};
+
+const commits: Record<string, Operation<Me>> = {
 	list_all_commits: look({
 		marks: ["OTHERS"],
 		title: "List everyone's commits",
@@ -303,7 +306,7 @@ const everythingElse: Record<string, Operation<Me>> = {
 		input: { commit: version },
 		route: `GET ${REPO}/commits/{commit*}`,
 		params: ["commit"],
-		show: (answer) => ({ ...commit(answer), files: files(answer.files) }),
+		show: (answer) => ({ ...commit(answer), files: fileNames(answer.files) }),
 	}),
 	read_commit: look({
 		marks: ["OTHERS", "CODE"],
@@ -321,7 +324,7 @@ const everythingElse: Record<string, Operation<Me>> = {
 		input: { base: version, head: version },
 		route: `GET ${REPO}/compare/{base*}...{head*}`,
 		params: ["base", "head"],
-		show: (answer) => ({ ...pick(answer, ["status", "ahead_by", "behind_by", "total_commits"]), commits: (answer.commits ?? []).map(commit), files: files(answer.files) }),
+		show: (answer) => ({ ...pick(answer, ["status", "ahead_by", "behind_by", "total_commits"]), commits: (answer.commits ?? []).map(commit), files: fileNames(answer.files) }),
 	}),
 	read_comparison: look({
 		marks: ["OTHERS", "CODE"],
@@ -332,6 +335,9 @@ const everythingElse: Record<string, Operation<Me>> = {
 		params: ["base", "head"],
 		show: (answer) => ({ ...pick(answer, ["status", "ahead_by", "behind_by", "total_commits"]), files: code(answer.files) }),
 	}),
+};
+
+const files: Record<string, Operation<Me>> = {
 	list_files: look({
 		title: "List files",
 		description: "File and folder names in one folder, with sizes. Not what's in them.",
@@ -361,6 +367,9 @@ const everythingElse: Record<string, Operation<Me>> = {
 			return { path: answer.path, size: answer.size, text: text.slice(0, MAX_CODE), ...(text.length > MAX_CODE ? { cut_short: true } : {}) };
 		},
 	}),
+};
+
+const people: Record<string, Operation<Me>> = {
 	list_contributors: look({
 		marks: ["OTHERS"],
 		title: "List contributors",
@@ -395,7 +404,7 @@ const everythingElse: Record<string, Operation<Me>> = {
 	}),
 };
 
-const gitHub = (id: string, title: string, secret: string, operations: Record<string, Operation<Me>>): AppModule<Me> => ({
+const gitHub = (id: string, title: string, secret: string, areas: Parameters<typeof inAreas<Me>>[0]): AppModule<Me> => ({
 	id,
 	title,
 	baseUrl: "https://api.github.com",
@@ -410,8 +419,15 @@ const gitHub = (id: string, title: string, secret: string, operations: Record<st
 			return { id };
 		},
 	},
-	operations,
+	...inAreas(areas),
 });
 
-export const github = gitHub("github", "GitHub", "GITHUB_COMMITS_TOKEN", { ...myCommits, ...everythingElse });
-export const githubOrg = gitHub("github_org", "GitHub organization", "GITHUB_ORG_COMMITS_TOKEN", myCommits);
+export const github = gitHub("github", "GitHub", "GITHUB_COMMITS_TOKEN", {
+	commits: { title: "Commits", operations: { ...myCommits, ...commits } },
+	repositories: { title: "Repositories", operations: repositories },
+	files: { title: "Files and code", operations: files },
+	people: { title: "People", operations: people },
+});
+export const githubOrg = gitHub("github_org", "GitHub organization", "GITHUB_ORG_COMMITS_TOKEN", {
+	commits: { title: "Commits", operations: myCommits },
+});

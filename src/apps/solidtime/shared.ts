@@ -1,6 +1,6 @@
 /** What every part of the solidtime app uses. */
 import { z } from "zod";
-import type { Caller, Group, Mark, Operation, Route } from "../../types";
+import type { Caller, Level, Mark, Operation, Route } from "../../types";
 
 export interface Me {
 	organization: { id: string; name: string; currency: string };
@@ -35,7 +35,7 @@ export const many = (fields: readonly string[]) => (answer: any) => ({
  * The rest of the input goes in the address for GET and DELETE, and in the body otherwise.
  */
 export function simple(options: {
-	group: Group;
+	level: Level;
 	marks?: readonly Mark[];
 	title: string;
 	description: string;

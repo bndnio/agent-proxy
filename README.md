@@ -6,9 +6,9 @@ Each app is its own module. The first two are [solidtime](https://www.solidtime.
 
 ## What agents can do
 
-Read [`permissions.ts`](permissions.ts). It has a switch for every action, in groups:
+Read [`permissions.ts`](permissions.ts). It has a switch for every action, sorted by what the action is about: time, projects, invoices, commits and so on. Inside that, reading comes first, and each further level is allowed separately:
 
-| Group | What its actions do |
+| Level | What its actions do |
 |---|---|
 | `read` | Only look |
 | `write` | Add or change something |
@@ -88,7 +88,7 @@ Do these in order. Step 1 comes first because without it nothing waits for you.
 
 ## Add an app
 
-1. Write `src/apps/<app>.ts` like [`github.ts`](src/apps/github.ts), or a folder like [`solidtime`](src/apps/solidtime): its address, the name of its secret, and each action with its group, its warnings and the exact routes it may call.
+1. Write `src/apps/<app>.ts` like [`github.ts`](src/apps/github.ts), or a folder like [`solidtime`](src/apps/solidtime): its address, the name of its secret, and each action with its area, its level, its warnings and the exact routes it may call.
 2. List it in [`src/apps/index.ts`](src/apps/index.ts) and add its section to `permissions.ts`. The checks fail if the two don't match, warnings included.
 3. Add its key as a Cloudflare secret.
 

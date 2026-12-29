@@ -6,7 +6,7 @@ import { changes, details, ENTRY, filters, format, grouping, link, paging } from
 const TEAM_ENTRY = [...ENTRY, "user_id"];
 const MEMBER = ["id", "user_id", "name", "email", "role", "is_placeholder", "billable_rate"];
 const PROJECT_MEMBER = ["id", "member_id", "project_id", "billable_rate"];
-const members = { member_ids: ids.optional().describe("From list_members. Leave out for everyone") };
+const someMembers = { member_ids: ids.optional().describe("From list_members. Leave out for everyone") };
 const teamGrouping = z.enum([...grouping.options, "user"]);
 const role = z.enum(["admin", "manager", "employee"]);
 const TIME = "/organizations/{organization}/time-entries";
@@ -14,63 +14,35 @@ const MEMBERS = "/organizations/{organization}/members";
 const INVITATIONS = "/organizations/{organization}/invitations";
 const PROJECT_MEMBERS = "/organizations/{organization}/projects/{project}/project-members";
 
-export const team: Operations = {
+export const teamTime: Operations = {
 	list_team_time_entries: simple({
-		group: "read",
+		level: "read",
 		marks: ["OTHERS"],
 		title: "List the team's time entries",
 		description: "Everyone's time entries that start in a period, newest first. Duration is in seconds.",
-		input: z.object({ ...filters, ...members, ...paging }),
+		input: z.object({ ...filters, ...someMembers, ...paging }),
 		route: `GET ${TIME}`,
 		show: many(TEAM_ENTRY),
 	}),
 	summarize_team_time: simple({
-		group: "read",
+		level: "read",
 		marks: ["OTHERS"],
 		title: "Total up the team's time",
 		description: "Totals of everyone's time in a period, optionally grouped. seconds / 3600 = hours. cost is in cents.",
-		input: z.object({ ...filters, ...members, group: teamGrouping.optional(), sub_group: teamGrouping.optional() }),
+		input: z.object({ ...filters, ...someMembers, group: teamGrouping.optional(), sub_group: teamGrouping.optional() }),
 		route: `GET ${TIME}/aggregate`,
 		show: (answer) => answer.data,
 	}),
 	get_team_activity: simple({
-		group: "read",
+		level: "read",
 		marks: ["OTHERS"],
 		title: "Get the team's latest activity",
 		description: "Who worked on what most recently.",
 		route: "GET /organizations/{organization}/charts/latest-team-activity",
 		show: (answer) => answer,
 	}),
-	list_members: simple({
-		group: "read",
-		marks: ["OTHERS", "PRIVATE"],
-		title: "List members",
-		description: "People in the organization, with their email, role and rate.",
-		input: z.object({ page }),
-		route: `GET ${MEMBERS}`,
-		show: many(MEMBER),
-	}),
-	list_project_members: simple({
-		group: "read",
-		marks: ["OTHERS"],
-		title: "List a project's members",
-		description: "Who can work on a project, and their rate on it.",
-		input: z.object({ project_id: id, page }),
-		route: `GET ${PROJECT_MEMBERS}`,
-		show: many(PROJECT_MEMBER),
-	}),
-	list_invitations: simple({
-		group: "read",
-		marks: ["OTHERS", "PRIVATE"],
-		title: "List invitations",
-		description: "Open invitations to the organization, with their email and role.",
-		input: z.object({ page }),
-		route: `GET ${INVITATIONS}`,
-		show: many(["id", "email", "role"]),
-	}),
-
 	create_team_time_entry: simple({
-		group: "write",
+		level: "write",
 		marks: ["OTHERS"],
 		title: "Add a time entry for a member",
 		description: "Adds one finished time entry for any member.",
@@ -79,7 +51,7 @@ export const team: Operations = {
 		show: one(TEAM_ENTRY),
 	}),
 	update_team_time_entries: simple({
-		group: "write",
+		level: "write",
 		marks: ["OTHERS"],
 		title: "Change anyone's time entries",
 		description: "Makes the same change to up to 50 time entries of anyone's, or moves them to another member. Returns the IDs that worked and that didn't.",
@@ -87,8 +59,65 @@ export const team: Operations = {
 		route: `PATCH ${TIME}`,
 		show: (answer) => answer,
 	}),
+	delete_team_time_entries: simple({
+		level: "delete",
+		marks: ["OTHERS"],
+		title: "Delete anyone's time entries",
+		description: "Deletes up to 50 time entries of anyone's.",
+		input: z.object({ ids }),
+		route: `DELETE ${TIME}`,
+		show: (answer) => answer,
+	}),
+	export_team_time_entries: simple({
+		level: "share",
+		marks: ["OTHERS"],
+		title: "Export the team's time entries to a file",
+		description: "Makes a file of everyone's time entries. Returns a download link that works for 5 minutes without signing in.",
+		input: z.object({ ...filters, ...someMembers, format }),
+		route: `GET ${TIME}/export`,
+		show: link,
+	}),
+	export_team_time_totals: simple({
+		level: "share",
+		marks: ["OTHERS"],
+		title: "Export the team's time totals to a file",
+		description: "Makes a file of everyone's time, added up. Returns a download link that works for a few minutes without signing in.",
+		input: z.object({ ...filters, ...someMembers, format, group: teamGrouping, sub_group: teamGrouping, history_group: z.enum(["day", "week", "month", "year"]) }),
+		route: `GET ${TIME}/aggregate/export`,
+		show: link,
+	}),
+};
+
+export const members: Operations = {
+	list_members: simple({
+		level: "read",
+		marks: ["OTHERS", "PRIVATE"],
+		title: "List members",
+		description: "People in the organization, with their email, role and rate.",
+		input: z.object({ page }),
+		route: `GET ${MEMBERS}`,
+		show: many(MEMBER),
+	}),
+	list_project_members: simple({
+		level: "read",
+		marks: ["OTHERS"],
+		title: "List a project's members",
+		description: "Who can work on a project, and their rate on it.",
+		input: z.object({ project_id: id, page }),
+		route: `GET ${PROJECT_MEMBERS}`,
+		show: many(PROJECT_MEMBER),
+	}),
+	list_invitations: simple({
+		level: "read",
+		marks: ["OTHERS", "PRIVATE"],
+		title: "List invitations",
+		description: "Open invitations to the organization, with their email and role.",
+		input: z.object({ page }),
+		route: `GET ${INVITATIONS}`,
+		show: many(["id", "email", "role"]),
+	}),
 	add_project_member: simple({
-		group: "write",
+		level: "write",
 		marks: ["OTHERS"],
 		title: "Add someone to a project",
 		description: "Lets a member work on a project, with their own rate on it if given.",
@@ -97,7 +126,7 @@ export const team: Operations = {
 		show: one(PROJECT_MEMBER),
 	}),
 	change_project_member_rate: simple({
-		group: "write",
+		level: "write",
 		marks: ["OTHERS", "MONEY", "PERMANENT"],
 		title: "Change someone's rate on a project",
 		description: "Changes a member's hourly rate on one project. solidtime applies it to their past time there as well.",
@@ -105,18 +134,8 @@ export const team: Operations = {
 		route: "PUT /organizations/{organization}/project-members/{project_member}",
 		show: one(PROJECT_MEMBER),
 	}),
-
-	delete_team_time_entries: simple({
-		group: "delete",
-		marks: ["OTHERS"],
-		title: "Delete anyone's time entries",
-		description: "Deletes up to 50 time entries of anyone's.",
-		input: z.object({ ids }),
-		route: `DELETE ${TIME}`,
-		show: (answer) => answer,
-	}),
 	remove_project_member: simple({
-		group: "delete",
+		level: "delete",
 		marks: ["OTHERS"],
 		title: "Take someone off a project",
 		description: "Takes a member off a project. Their time stays.",
@@ -124,7 +143,7 @@ export const team: Operations = {
 		route: "DELETE /organizations/{organization}/project-members/{project_member}",
 	}),
 	remove_invitation: simple({
-		group: "delete",
+		level: "delete",
 		marks: ["OTHERS"],
 		title: "Withdraw an invitation",
 		description: "Withdraws an open invitation.",
@@ -132,7 +151,7 @@ export const team: Operations = {
 		route: `DELETE ${INVITATIONS}/{invitation}`,
 	}),
 	remove_member: simple({
-		group: "delete",
+		level: "delete",
 		marks: ["OTHERS"],
 		title: "Remove a member",
 		description: "Removes someone from the organization. solidtime refuses if they have time in it.",
@@ -141,7 +160,7 @@ export const team: Operations = {
 		fixed: () => ({ delete_related: "false" }),
 	}),
 	remove_member_and_their_time: simple({
-		group: "delete",
+		level: "delete",
 		marks: ["OTHERS"],
 		title: "Remove a member and all their time",
 		description: "Removes someone from the organization and deletes all their time in it.",
@@ -149,9 +168,8 @@ export const team: Operations = {
 		route: `DELETE ${MEMBERS}/{member}`,
 		fixed: () => ({ delete_related: "true" }),
 	}),
-
 	invite_member: simple({
-		group: "share",
+		level: "share",
 		marks: ["OTHERS", "EMAILS"],
 		title: "Invite someone",
 		description: "Emails someone an invitation to the organization.",
@@ -159,7 +177,7 @@ export const team: Operations = {
 		route: `POST ${INVITATIONS}`,
 	}),
 	resend_invitation: simple({
-		group: "share",
+		level: "share",
 		marks: ["OTHERS", "EMAILS"],
 		title: "Send an invitation again",
 		description: "Emails an open invitation again.",
@@ -167,34 +185,15 @@ export const team: Operations = {
 		route: `POST ${INVITATIONS}/{invitation}/resend`,
 	}),
 	invite_placeholder: simple({
-		group: "share",
+		level: "share",
 		marks: ["OTHERS", "EMAILS"],
 		title: "Invite a placeholder member",
 		description: "Emails an invitation to someone who is only a placeholder now, for example after an import.",
 		input: z.object({ member_id: id }),
 		route: `POST ${MEMBERS}/{member}/invite-placeholder`,
 	}),
-	export_team_time_entries: simple({
-		group: "share",
-		marks: ["OTHERS"],
-		title: "Export the team's time entries to a file",
-		description: "Makes a file of everyone's time entries. Returns a download link that works for 5 minutes without signing in.",
-		input: z.object({ ...filters, ...members, format }),
-		route: `GET ${TIME}/export`,
-		show: link,
-	}),
-	export_team_time_totals: simple({
-		group: "share",
-		marks: ["OTHERS"],
-		title: "Export the team's time totals to a file",
-		description: "Makes a file of everyone's time, added up. Returns a download link that works for a few minutes without signing in.",
-		input: z.object({ ...filters, ...members, format, group: teamGrouping, sub_group: teamGrouping, history_group: z.enum(["day", "week", "month", "year"]) }),
-		route: `GET ${TIME}/aggregate/export`,
-		show: link,
-	}),
-
 	change_member_rate: simple({
-		group: "admin",
+		level: "admin",
 		marks: ["OTHERS", "MONEY", "PERMANENT"],
 		title: "Change a member's rate",
 		description: "Changes a member's hourly rate. solidtime applies it to their past time as well.",
@@ -203,7 +202,7 @@ export const team: Operations = {
 		show: one(MEMBER),
 	}),
 	change_member_role: simple({
-		group: "admin",
+		level: "admin",
 		marks: ["OTHERS"],
 		title: "Change a member's role",
 		description: "Makes a member an admin, a manager or an employee.",
@@ -212,7 +211,7 @@ export const team: Operations = {
 		show: one(MEMBER),
 	}),
 	make_member_placeholder: simple({
-		group: "admin",
+		level: "admin",
 		marks: ["OTHERS", "PERMANENT"],
 		title: "Turn a member into a placeholder",
 		description: "Takes away someone's access and keeps their time under a placeholder.",
@@ -220,7 +219,7 @@ export const team: Operations = {
 		route: `POST ${MEMBERS}/{member}/make-placeholder`,
 	}),
 	merge_placeholder: simple({
-		group: "admin",
+		level: "admin",
 		marks: ["OTHERS", "PERMANENT"],
 		title: "Merge a placeholder into a member",
 		description: "Moves all of a placeholder's time to a member and deletes the placeholder.",
@@ -228,7 +227,7 @@ export const team: Operations = {
 		route: "POST /organizations/{organization}/member/{placeholder}/merge-into",
 	}),
 	transfer_ownership: simple({
-		group: "admin",
+		level: "admin",
 		marks: ["OTHERS", "PERMANENT"],
 		title: "Hand over the organization",
 		description: "Makes another member the owner of the organization. Only they can hand it back.",

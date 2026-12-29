@@ -59,7 +59,7 @@ async function running(call: Caller, me: Me) {
 
 export const time: Operations = {
 	list_time_entries: simple({
-		group: "read",
+		level: "read",
 		title: "List time entries",
 		description: "The owner's own time entries that start in a period, newest first. Duration is in seconds. If meta.total is higher than the number returned, call again with offset.",
 		input: z.object({ ...filters, ...paging }),
@@ -68,7 +68,7 @@ export const time: Operations = {
 		show: many(ENTRY),
 	}),
 	summarize_time: simple({
-		group: "read",
+		level: "read",
 		title: "Total up time",
 		description: "Totals of the owner's own time in a period, optionally grouped. seconds / 3600 = hours. cost is in cents.",
 		input: z.object({ ...filters, group: grouping.optional(), sub_group: grouping.optional() }),
@@ -77,7 +77,7 @@ export const time: Operations = {
 		show: (answer) => answer.data,
 	}),
 	get_running_timer: {
-		group: "read",
+		level: "read",
 		title: "Get the running timer",
 		description: "The owner's running time entry, or null when no timer is running.",
 		input: z.object({}),
@@ -88,7 +88,7 @@ export const time: Operations = {
 		},
 	},
 	get_dashboard: {
-		group: "read",
+		level: "read",
 		title: "Get a dashboard chart",
 		description: "One of solidtime's dashboard charts of the owner's own time. Durations are in seconds, amounts in cents.",
 		input: z.object({
@@ -102,7 +102,7 @@ export const time: Operations = {
 	},
 
 	create_time_entry: simple({
-		group: "write",
+		level: "write",
 		title: "Add a time entry",
 		description: "Adds one finished time entry for the owner.",
 		input: z.object({ start: timestamp, end: timestamp, ...details }),
@@ -111,7 +111,7 @@ export const time: Operations = {
 		show: one(ENTRY),
 	}),
 	start_timer: simple({
-		group: "write",
+		level: "write",
 		title: "Start a timer",
 		description: "Starts a timer for the owner now.",
 		input: z.object(details),
@@ -120,7 +120,7 @@ export const time: Operations = {
 		show: one(ENTRY),
 	}),
 	stop_timer: {
-		group: "write",
+		level: "write",
 		title: "Stop the timer",
 		description: "Stops the owner's running timer now.",
 		input: z.object({}),
@@ -136,7 +136,7 @@ export const time: Operations = {
 		},
 	},
 	update_time_entry: {
-		group: "write",
+		level: "write",
 		title: "Change a time entry",
 		description: "Changes one of the owner's own time entries. Give only what should change.",
 		input: z.object({ time_entry_id: id, ...period, start: timestamp.optional(), end: timestamp.optional(), ...changes }),
@@ -151,7 +151,7 @@ export const time: Operations = {
 		},
 	},
 	update_time_entries: {
-		group: "write",
+		level: "write",
 		title: "Change several time entries",
 		description: "Makes the same change to up to 50 of the owner's own time entries. Give only what should change. Returns the IDs that worked and that didn't.",
 		input: z.object({ time_entry_ids: ids, ...period, ...changes }),
@@ -162,7 +162,7 @@ export const time: Operations = {
 		},
 	},
 	delete_time_entries: {
-		group: "delete",
+		level: "delete",
 		title: "Delete time entries",
 		description: "Deletes up to 50 of the owner's own time entries.",
 		input: z.object({ time_entry_ids: ids, ...period }),
@@ -173,7 +173,7 @@ export const time: Operations = {
 		},
 	},
 	export_time_entries: simple({
-		group: "share",
+		level: "share",
 		title: "Export time entries to a file",
 		description: "Makes a file of the owner's own time entries. Returns a download link that works for 5 minutes without signing in.",
 		input: z.object({ ...filters, format }),
@@ -182,7 +182,7 @@ export const time: Operations = {
 		show: link,
 	}),
 	export_time_totals: simple({
-		group: "share",
+		level: "share",
 		title: "Export time totals to a file",
 		description: "Makes a file of the owner's own time, added up. Returns a download link that works for a few minutes without signing in.",
 		input: z.object({ ...filters, format, group: grouping, sub_group: grouping, history_group: z.enum(["day", "week", "month", "year"]) }),

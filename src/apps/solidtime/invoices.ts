@@ -42,7 +42,7 @@ const RECIPIENTS = "/organizations/{organization}/invoice-recipients";
 
 export const invoices: Operations = {
 	list_invoices: simple({
-		group: "read",
+		level: "read",
 		title: "List invoices",
 		description: "Invoice references, recipients, dates and status.",
 		input: z.object({ page, status: z.enum(["draft", "sent", "paid", "cancelled"]).optional() }),
@@ -50,7 +50,7 @@ export const invoices: Operations = {
 		show: many(INVOICE),
 	}),
 	get_invoice: simple({
-		group: "read",
+		level: "read",
 		title: "Get one invoice",
 		description: "One invoice's dates, status and lines. unit_price is in cents. Addresses, tax numbers, bank details and notes are left out.",
 		input: z.object({ invoice_id: id }),
@@ -58,7 +58,7 @@ export const invoices: Operations = {
 		show: showPlain,
 	}),
 	get_full_invoice: simple({
-		group: "read",
+		level: "read",
 		marks: ["PRIVATE"],
 		title: "Get one invoice with every detail",
 		description: "Everything on one invoice, with addresses, tax numbers, bank details and notes. Amounts are in cents.",
@@ -67,7 +67,7 @@ export const invoices: Operations = {
 		show: (answer) => answer.data,
 	}),
 	list_invoice_recipients: simple({
-		group: "read",
+		level: "read",
 		marks: ["PRIVATE"],
 		title: "List invoice recipients",
 		description: "Who invoices are addressed to, with their address, tax number, phone and email.",
@@ -75,7 +75,7 @@ export const invoices: Operations = {
 		show: many(RECIPIENT),
 	}),
 	get_invoice_recipient: simple({
-		group: "read",
+		level: "read",
 		marks: ["PRIVATE"],
 		title: "Get one invoice recipient",
 		description: "One recipient's address, tax number, phone and email.",
@@ -84,7 +84,7 @@ export const invoices: Operations = {
 		show: one(RECIPIENT),
 	}),
 	get_invoice_settings: simple({
-		group: "read",
+		level: "read",
 		marks: ["PRIVATE"],
 		title: "Get invoice settings",
 		description: "The seller details, footer, notes and tax rate that new invoices start with.",
@@ -93,7 +93,7 @@ export const invoices: Operations = {
 	}),
 
 	create_draft_invoice: {
-		group: "write",
+		level: "write",
 		marks: ["MONEY"],
 		title: "Make a draft invoice",
 		description: "Makes one draft invoice for the owner to check and send in solidtime. It can't send, change or delete an invoice, and calling it twice makes two. Look at list_invoices first for the next reference. Seller details come from the owner's solidtime invoice settings. It sets no tax, discount or bank details: say so to the owner. unit_price is in cents.",
@@ -128,7 +128,7 @@ export const invoices: Operations = {
 		},
 	},
 	copy_invoice: simple({
-		group: "write",
+		level: "write",
 		marks: ["MONEY"],
 		title: "Copy an invoice",
 		description: "Makes a new invoice from an earlier one, under a new reference. Check its dates and status.",
@@ -137,7 +137,7 @@ export const invoices: Operations = {
 		show: showPlain,
 	}),
 	update_invoice: {
-		group: "write",
+		level: "write",
 		marks: ["MONEY"],
 		title: "Change an invoice",
 		description: "Changes an invoice's recipient, dates, lines, tax, discount or notes, also when it isn't a draft any more. Not its status, seller or bank details. Give only what should change. lines replaces all lines.",
@@ -167,7 +167,7 @@ export const invoices: Operations = {
 			),
 	},
 	set_invoice_status: simple({
-		group: "write",
+		level: "write",
 		marks: ["MONEY"],
 		title: "Set an invoice's status",
 		description: "Marks an invoice as a draft, sent, paid or cancelled.",
@@ -176,7 +176,7 @@ export const invoices: Operations = {
 		show: showPlain,
 	}),
 	create_invoice_recipient: simple({
-		group: "write",
+		level: "write",
 		marks: ["PRIVATE"],
 		title: "Add an invoice recipient",
 		description: "Adds someone that invoices can be addressed to.",
@@ -185,7 +185,7 @@ export const invoices: Operations = {
 		show: one(RECIPIENT),
 	}),
 	update_invoice_recipient: simple({
-		group: "write",
+		level: "write",
 		marks: ["PRIVATE"],
 		title: "Change an invoice recipient",
 		description: "Changes a recipient's details. Give all of them, also those that stay the same.",
@@ -194,7 +194,7 @@ export const invoices: Operations = {
 		show: one(RECIPIENT),
 	}),
 	copy_invoice_recipient: simple({
-		group: "write",
+		level: "write",
 		marks: ["PRIVATE"],
 		title: "Copy an invoice recipient",
 		description: "Makes a new recipient from an earlier one, with the details given.",
@@ -204,7 +204,7 @@ export const invoices: Operations = {
 	}),
 
 	delete_invoice: simple({
-		group: "delete",
+		level: "delete",
 		marks: ["MONEY"],
 		title: "Delete an invoice",
 		description: "Deletes an invoice.",
@@ -212,7 +212,7 @@ export const invoices: Operations = {
 		route: `DELETE ${INVOICES}/{invoice}`,
 	}),
 	delete_invoice_recipient: simple({
-		group: "delete",
+		level: "delete",
 		title: "Delete an invoice recipient",
 		description: "Deletes someone that invoices can be addressed to.",
 		input: z.object({ invoice_recipient_id: id }),
@@ -220,7 +220,7 @@ export const invoices: Operations = {
 	}),
 
 	download_invoice: simple({
-		group: "share",
+		level: "share",
 		marks: ["PRIVATE"],
 		title: "Get an invoice as a PDF",
 		description: "Returns a download link for an invoice's PDF, with every detail on it. The link may work without signing in.",
@@ -229,7 +229,7 @@ export const invoices: Operations = {
 		show: file,
 	}),
 	download_e_invoice: simple({
-		group: "share",
+		level: "share",
 		marks: ["PRIVATE"],
 		title: "Get an invoice as an e-invoice file",
 		description: "Returns a download link for an invoice's e-invoice file, with every detail in it. The link may work without signing in.",
@@ -239,7 +239,7 @@ export const invoices: Operations = {
 	}),
 
 	change_invoice_seller: simple({
-		group: "admin",
+		level: "admin",
 		marks: ["PRIVATE", "MONEY"],
 		title: "Change the seller or bank account on an invoice",
 		description: "Changes the seller's details on one invoice, or the bank account (IBAN) it asks to be paid into. Give only what should change.",
@@ -248,7 +248,7 @@ export const invoices: Operations = {
 		show: showPlain,
 	}),
 	update_invoice_settings: simple({
-		group: "admin",
+		level: "admin",
 		marks: ["PRIVATE", "MONEY"],
 		title: "Change invoice settings",
 		description: "Changes the seller details, footer, notes and tax rate that new invoices start with. Give only what should change.",
