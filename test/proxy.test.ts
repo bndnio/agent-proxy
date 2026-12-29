@@ -317,6 +317,17 @@ describe("changes, once switched on", () => {
 		);
 		expect(JSON.parse(calls.at(-1)!.body)).toMatchObject({ seller_name: "Me", seller_vatin: "SECRET-TAX", currency: "CAD", reference: "INV-2" });
 		expect(JSON.stringify(result)).not.toContain("SECRET");
+		expect(result).toMatchObject({ status: "draft" });
+		expect(result).not.toHaveProperty("warning");
+		expect(calls.map((c) => `${c.method} ${c.url.pathname.split("/").at(-1)}`)).toEqual(["GET memberships", "GET invoice-settings", "POST invoices"]);
+	});
+
+	it("warns when solidtime doesn't make the invoice a draft", async () => {
+		answers[`GET ${API}/organizations/${ORG}/invoice-settings`] = () => Response.json({ data: { seller_name: "Me" } });
+		answers[`POST ${API}/organizations/${ORG}/invoices`] = () => Response.json({ data: { id: ENTRY, status: "sent", entries: [] } });
+		const invoice = { invoice_recipient_id: ENTRY, reference: "INV-3", date: "2026-12-28", lines: [{ name: "Work", unit_price: 100, quantity: 1 }] };
+		const permissions = allow({ change: { create_draft_invoice: true } });
+		expect(await runOperation("create_draft_invoice", invoice, KEYS, permissions)).toHaveProperty("warning");
 	});
 });
 

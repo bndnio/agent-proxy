@@ -14,7 +14,7 @@ Read [`permissions.ts`](permissions.ts). Each app has one section, split into lo
 | Projects with rates, clients, tasks, tags, time zone, currency | allowed |
 | Invoices, without addresses, tax numbers, bank details or notes | allowed |
 | Add a time entry | refused |
-| Make a draft invoice | refused |
+| Make a draft invoice, for you to check and send | allowed |
 
 Anything else has no code here and can't be done: deleting, keys, members, settings, imports, exports, and sending or changing invoices.
 
@@ -78,5 +78,5 @@ One app: set `enabled: false` and approve, or revoke its key in the app, which w
 
 - One GitHub account can sign in, set in `permissions.ts` and checked on every call. Sign-ins go only to Claude's own address.
 - Cloudflare's Logs tab shows which operation ran and whether it was refused, never the contents.
-- solidtime's invoices are part of its hosted product. The addresses used here come from solidtime's published API client and have not been tried on a real account. A draft invoice made here has no tax, discount or bank details.
+- solidtime's invoices are part of its hosted product. The addresses used here come from solidtime's published API client and have not been tried on a real account. A draft invoice made here has no tax, discount or bank details: add those in solidtime before you send it. If solidtime doesn't mark it as a draft, the answer says so.
 - To work on it: `npm install`, `npm test`, `npm run typecheck`. The tests never contact the real apps.

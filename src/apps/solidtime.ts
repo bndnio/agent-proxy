@@ -214,7 +214,7 @@ const operations: Record<string, Operation<Me>> = {
 	create_draft_invoice: {
 		kind: "change",
 		title: "Make a draft invoice",
-		description: "Makes one invoice for the owner to check and send in solidtime. Seller details come from the owner's solidtime invoice settings. It sets no tax, discount or bank details: say so to the owner. unit_price is in cents.",
+		description: "Makes one draft invoice for the owner to check and send in solidtime. It can't send, change or delete an invoice, and calling it twice makes two. Look at list_invoices first for the next reference. Seller details come from the owner's solidtime invoice settings. It sets no tax, discount or bank details: say so to the owner. unit_price is in cents.",
 		input: z.object({
 			invoice_recipient_id: id.describe("From list_invoices, on an earlier invoice to the same client"),
 			reference: z.string().min(1).max(100),
@@ -251,7 +251,10 @@ const operations: Record<string, Operation<Me>> = {
 					entries: lines,
 				},
 			});
-			return invoiceDetail(data);
+			return {
+				...invoiceDetail(data),
+				...(data?.status === "draft" ? {} : { warning: "solidtime did not mark this invoice as a draft. Tell the owner to check it now." }),
+			};
 		},
 	},
 };

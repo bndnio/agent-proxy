@@ -25,10 +25,10 @@ export const PERMISSIONS = {
 			get_invoice: true, //         one invoice's lines, without addresses, tax or bank details
 		},
 
-		// Changing something in solidtime
+		// Changing something in solidtime. Nothing here can send, edit, mark as paid or delete an invoice.
 		change: {
 			create_time_entry: false, //    add a time entry
-			create_draft_invoice: false, // make a draft invoice, to check and send in solidtime
+			create_draft_invoice: true, //  make a draft invoice, for the owner to check and send in solidtime
 		},
 
 		// Fill in "organization" only if the solidtime login belongs to more than one.
