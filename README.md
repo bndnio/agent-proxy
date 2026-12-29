@@ -1,31 +1,40 @@
 # agent-proxy
 
-A small service that sits between agents, such as Claude, and the apps you use. An agent can do only what **[`permissions.ts`](permissions.ts)** allows, and never sees an app's key.
+A small service that sits between agents, such as Claude, and the apps you use. An agent can do only what **[`permissions.ts`](permissions.ts)** allows, sees only those actions, and never sees an app's key.
 
 Each app is its own module. The first two are [solidtime](https://www.solidtime.io) and GitHub. solidtime's own keys can't be limited: every key can do everything your account can, including deleting.
 
 ## What agents can do
 
-Read [`permissions.ts`](permissions.ts). Each app has one section, split into looking (`read`) and changing (`change`). As it starts:
+Read [`permissions.ts`](permissions.ts). It has a switch for every action, in groups:
 
-| solidtime | |
+| Group | What its actions do |
 |---|---|
-| Your own time entries, totals and running timer | allowed |
-| Projects with rates, clients, tasks, tags, time zone, currency | allowed |
-| Invoices, without addresses, tax numbers, bank details or notes | allowed |
-| Add a time entry | refused |
-| Make a draft invoice, for you to check and send | allowed |
+| `read` | Only look |
+| `write` | Add or change something |
+| `delete` | Delete or remove something, for good |
+| `share` | Reach other people, or make a link that works without signing in |
+| `admin` | Manage the account, the team, the settings or the plan |
 
-| GitHub | |
-|---|---|
-| Your own commits: repository, branch, time and message | allowed |
+Next to a switch, words in capitals such as OTHERS, PRIVATE, CODE, MONEY or PERMANENT say what to think about before you allow it.
 
-Anything else has no code here and can't be done. In solidtime that means deleting, keys, members, settings, imports, exports, and sending or changing invoices.
+As it starts, these are on and everything else is off:
+
+- **solidtime:** your own time entries, totals and running timer; projects, clients, tasks and tags; invoices without addresses, tax numbers, bank details or notes; time zone and currency; making a draft invoice, for you to check and send.
+- **GitHub:** your own commits, with repository, branch, time and message.
+
+solidtime's switches cover everything its key can do, except:
+
+- **Making a new solidtime key.** The answer would hold a key without any limits.
+- **Deleting your account or the organization.** solidtime asks for your password, which an agent must never have.
+- **Uploading a profile picture or a logo.**
+
+GitHub's switches cover what a read-only token can show about a repository: branches, files, everyone's commits and who works on it. Downloads of whole repositories, Git's raw objects and GitHub's statistics have no switch.
 
 ## How a change goes live
 
 1. Someone changes a file, and the change lands on the main branch.
-2. GitHub runs the checks and writes a summary. A permissions change is at the top, as a table of what is allowed now and after.
+2. GitHub runs the checks and writes a summary. A permissions change is at the top, as a table of what is allowed now and after. New switches that are off are folded in below it.
 3. **You approve it**, on the web or in the GitHub app on your phone. Nothing reaches Cloudflare before that.
 
 To change a limit, edit `permissions.ts` on GitHub, then approve.
@@ -66,7 +75,7 @@ Do these in order. Step 1 comes first because without it nothing waits for you.
 8. **The GitHub token**, to read your commits. This is separate from the sign-in in step 6. On GitHub: your profile picture > Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate new token.
    - Resource owner: your own account.
    - Repository access: Only select repositories, and pick them.
-   - Permissions: Repository permissions > Contents > Read-only. GitHub adds Metadata by itself. Nothing else.
+   - Permissions: Repository permissions > Contents > Read-only. GitHub adds Metadata by itself. Nothing else. The switches need no more than this.
    - Expiration: your choice. When it ends, make a new one and replace the secret.
 
    For an organization's repositories, make a second token with the organization as the resource owner. The organization may have to approve it. This works only if you're a member, not an outside collaborator.
@@ -79,8 +88,8 @@ Do these in order. Step 1 comes first because without it nothing waits for you.
 
 ## Add an app
 
-1. Write `src/apps/<app>.ts` like [`solidtime.ts`](src/apps/solidtime.ts): its address, the name of its secret, and each operation with the exact routes it may call.
-2. List it in [`src/apps/index.ts`](src/apps/index.ts) and add its section to `permissions.ts`. The checks fail if the two don't match.
+1. Write `src/apps/<app>.ts` like [`github.ts`](src/apps/github.ts), or a folder like [`solidtime`](src/apps/solidtime): its address, the name of its secret, and each action with its group, its warnings and the exact routes it may call.
+2. List it in [`src/apps/index.ts`](src/apps/index.ts) and add its section to `permissions.ts`. The checks fail if the two don't match, warnings included.
 3. Add its key as a Cloudflare secret.
 
 A module never holds a key, and can't reach another app's.
@@ -93,7 +102,10 @@ One app: set `enabled: false` and approve, or revoke its key in the app, which w
 
 - One GitHub account can sign in, set in `permissions.ts` and checked on every call. Sign-ins go only to Claude's own address.
 - Cloudflare's Logs tab shows which operation ran and whether it was refused, never the contents.
-- solidtime's invoices are part of its hosted product. The addresses used here come from solidtime's published API client and have not been tried on a real account. A draft invoice made here has no tax, discount or bank details: add those in solidtime before you send it. If solidtime doesn't mark it as a draft, the answer says so.
-- GitHub has no permission for reading commits only. Contents (read) also lets the token itself read the code in the repositories you pick, and any token can read public repositories. The proxy asks for neither: it sends three fixed questions, and none of them asks for code or file names. Your public repositories may show up even if you didn't pick them.
+- Turning on an action for the first time? Try it once together with the agent on something that doesn't matter. The requests follow solidtime's published API client, and the tests never contact the real apps.
+- solidtime lets an owner change anyone's time. So before the proxy changes or deletes your own time, it checks that every entry is yours. The team's time has switches of its own.
+- Changing an hourly rate in solidtime also changes the amounts on past time. Those switches are separate and say MONEY.
+- A draft invoice made here has no tax, discount or bank details: add those in solidtime before you send it. If solidtime doesn't mark it as a draft, the answer says so.
+- GitHub has no permission for reading commits only. Contents (read) also lets the token itself read the code in the repositories you pick, and any token can read public repositories. With only your commits switched on, the proxy asks for neither: it sends four fixed questions, and none of them asks for code or file names. Your public repositories may show up even if you didn't pick them. If you switch on reading files or commits, that also works for anyone's public repository.
 - Commits are found through your GitHub account, on branches that still exist. Commits made with an email address that isn't linked to your account, or left on a deleted branch, don't show.
 - To work on it: `npm install`, `npm test`, `npm run typecheck`. The tests never contact the real apps.

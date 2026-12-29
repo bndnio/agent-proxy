@@ -13,9 +13,10 @@ export interface SignedIn {
 	githubId: number;
 }
 
-export type Route = `${"GET" | "POST" | "PUT" | "PATCH"} /${string}`;
+export type Route = `${"GET" | "POST" | "PUT" | "PATCH" | "DELETE"} /${string}`;
 
 export interface CallOptions {
+	/** Fills in a route: {id} takes letters, digits, - and _. {name*} takes any one part, {path**} takes several. */
 	params?: Record<string, string>;
 	query?: Record<string, string | number | boolean | readonly string[] | undefined>;
 	body?: Record<string, unknown>;
@@ -24,9 +25,33 @@ export interface CallOptions {
 /** Sends one request to the app. The key is added outside the module, which never sees it. */
 export type Caller = (route: Route, options?: CallOptions) => Promise<any>;
 
+/** What an operation does to the app. permissions.ts has the same groups. */
+export const GROUPS = {
+	read: "only looks",
+	write: "adds or changes something",
+	delete: "deletes or removes something, for good",
+	share: "reaches other people, or makes a link that works without signing in",
+	admin: "manages the account, the team, the settings or the plan",
+} as const;
+export type Group = keyof typeof GROUPS;
+
+/** What the owner should know before allowing an operation. permissions.ts shows the same words in capitals. */
+export const MARKS = {
+	OTHERS: "shows or changes other people's work or details",
+	PRIVATE: "shows or changes addresses, email, tax or bank details",
+	CODE: "returns code",
+	EMAILS: "sends someone an email",
+	PUBLIC: "anyone with the link can see it",
+	MONEY: "changes rates, amounts, invoices or billing",
+	KEYS: "is about solidtime's own keys, this proxy's included",
+	PERMANENT: "can't be undone",
+} as const;
+export type Mark = keyof typeof MARKS;
+
 export interface Operation<Context> {
-	/** Must match the part of permissions.ts it is listed in. A "read" can only use GET, or the app's `readQueries`. */
-	kind: "read" | "change";
+	/** Must match the group it is listed under in permissions.ts. A "read" can only use GET, or the app's `readQueries`. */
+	group: Group;
+	marks?: readonly Mark[];
 	title: string;
 	description: string;
 	input: z.ZodObject;

@@ -4,12 +4,13 @@ import { type AppModule, type Caller, type Env, type Route, SafeError } from "./
 
 const TIMEOUT_MS = 15_000;
 
-/** Refuses unless permissions.ts says exactly true, in the part that matches what the operation does. */
+/** Refuses unless permissions.ts says exactly true, in the group that matches what the operation does. */
 export function isAllowed(app: AppModule, name: string, permissions: Permissions = PERMISSIONS): boolean {
 	if (!Object.hasOwn(app.operations, name) || !Object.hasOwn(permissions, app.id)) return false;
 	const own = permissions[app.id]!;
-	const section = own[app.operations[name]!.kind];
-	return own.enabled === true && Object.hasOwn(section, name) && section[name] === true;
+	const { group } = app.operations[name]!;
+	const switches = Object.hasOwn(own, group) ? own[group] : undefined;
+	return own.enabled === true && switches !== undefined && Object.hasOwn(switches, name) && switches[name] === true;
 }
 
 export async function runOperation(
@@ -40,12 +41,7 @@ function caller(app: AppModule, key: string, allowed: readonly Route[]): Caller 
 			throw new Refused("Refused: the proxy does not allow this request.");
 		}
 		const [method, template] = route.split(" ") as [string, string];
-		const path = template.replace(/\{(\w+)\}/g, (_, name: string) => {
-			const value = options.params?.[name];
-			// Nothing that could change which address is called.
-			if (!value || !/^[A-Za-z0-9_-]{1,100}$/.test(value)) throw new SafeError(`Invalid ${name} ID.`);
-			return value;
-		});
+		const path = template.replace(/\{(\w+)(\*{0,2})\}/g, (_, name: string, kind: string) => fill(name, options.params?.[name], kind));
 		const url = new URL(app.baseUrl + path);
 		for (const [name, value] of Object.entries(options.query ?? {})) {
 			if (value === undefined) continue;
@@ -71,6 +67,7 @@ function caller(app: AppModule, key: string, allowed: readonly Route[]): Caller 
 			throw new SafeError(`${app.title} could not be reached.`);
 		}
 		if (!response.ok) throw new SafeError(await explain(app.title, response, key), response.status);
+		if (response.status === 204) return null;
 		try {
 			return await response.json();
 		} catch {
@@ -79,8 +76,25 @@ function caller(app: AppModule, key: string, allowed: readonly Route[]): Caller 
 	};
 }
 
+/** Puts a value into an address in a way that can't change which address is called. */
+function fill(name: string, value: string | undefined, kind: string): string {
+	const wrong = () => new SafeError(`Invalid ${name.replaceAll("_", " ")}.`);
+	if (value === undefined || value.length > 1000) throw wrong();
+	if (kind === "") {
+		if (!/^[A-Za-z0-9_-]{1,100}$/.test(value)) throw wrong();
+		return value;
+	}
+	if (kind === "**" && value === "") return ""; // the top folder
+	const parts = kind === "**" ? value.split("/") : [value];
+	// "." and ".." would move to another address. Everything else is escaped.
+	if (parts.some((part) => /^\.{0,2}$/.test(part) || /[\\\p{Cc}]/u.test(part))) throw wrong();
+	return parts.map(encodeURIComponent).join("/");
+}
+
 async function explain(title: string, response: Response, key: string): Promise<string> {
 	switch (response.status) {
+		case 400:
+			return `${title} did not accept that. It may still be in use, or not be in the right state for this.`;
 		case 401:
 			return `${title} did not accept the key. It may have been revoked or have expired.`;
 		case 402:

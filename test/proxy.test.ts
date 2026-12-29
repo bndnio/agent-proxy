@@ -7,7 +7,8 @@ import { github, githubOrg } from "../src/apps/github";
 import { solidtime } from "../src/apps/solidtime";
 import { runOperation as runGated } from "../src/gate";
 import worker from "../src/index";
-import type { AppModule, Env } from "../src/types";
+import { type AppModule, type Env, type Group, GROUPS } from "../src/types";
+import permissionsFile from "../permissions.ts?raw";
 
 const env = testEnv as unknown as Env;
 const OWNER = 4242;
@@ -21,7 +22,7 @@ vi.mock("../permissions", async (original) => {
 			solidtime: {
 				enabled: true,
 				read: all(Object.keys(real.PERMISSIONS.solidtime.read), true),
-				change: all(Object.keys(real.PERMISSIONS.solidtime.change), false),
+				write: all(Object.keys(real.PERMISSIONS.solidtime.write), false),
 				settings: { organization: "" },
 			},
 		},
@@ -43,7 +44,7 @@ let githubId: number;
 
 const KEYS = { SOLIDTIME_API_TOKEN: KEY } as unknown as Env;
 const allow = (part: Partial<Permissions[string]>): Permissions => ({
-	solidtime: { enabled: true, read: {}, change: {}, settings: {}, ...part },
+	solidtime: { enabled: true, read: {}, write: {}, settings: {}, ...part },
 });
 const runOperation = (name: string, args: unknown, keys: Env = KEYS, permissions?: Permissions, app: AppModule = solidtime) =>
 	runGated(app, name, args, keys, permissions);
@@ -181,15 +182,16 @@ describe("sign-in", () => {
 });
 
 describe("what Claude can do", () => {
-	it("connects, sees which operations are off, and runs an allowed one", async () => {
+	it("connects, sees only what is allowed, and runs one of them", async () => {
 		const token = await accessToken();
 		const hello = await mcp(token, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
 		expect(hello.serverInfo.name).toBe("agent-proxy");
 		const { tools } = await mcp(token, "tools/list");
-		expect(tools.map((t: any) => t.name).sort()).toEqual(Object.keys(solidtime.operations).map((n) => `solidtime_${n}`).sort());
-		expect(tools.filter((t: any) => t.description.startsWith("NOT ALLOWED")).map((t: any) => t.name)).toEqual([
-			"solidtime_create_time_entry", "solidtime_create_draft_invoice",
-		]);
+		expect(tools.map((t: any) => t.name).sort()).toEqual(
+			Object.entries(solidtime.operations).filter(([, o]) => o.group === "read").map(([n]) => `solidtime_${n}`).sort(),
+		);
+		expect(tools.every((t: any) => t.annotations.readOnlyHint === true)).toBe(true);
+		expect(hello.instructions).toContain("switched the rest off");
 
 		answers[`GET ${API}/organizations/${ORG}/time-entries`] = () =>
 			Response.json({ data: [{ id: ENTRY, duration: 3600, user_id: "hidden", organization_id: "hidden" }], meta: { total: 1 } });
@@ -206,14 +208,16 @@ describe("what Claude can do", () => {
 	it("refuses a switched-off operation without contacting solidtime", async () => {
 		const token = await accessToken();
 		const result = await mcp(token, "tools/call", { name: "solidtime_create_time_entry", arguments: { ...PERIOD, billable: true } });
-		expect(result.isError).toBe(true);
-		expect(result.content[0].text).toContain("Refused");
+		expect(result?.isError ?? true).toBe(true);
 		expect(solidtimeCalls()).toHaveLength(0);
 	});
 
 	it("refuses unless the permission is exactly true, in the right place", async () => {
 		const refused: [string, Permissions][] = [
-			["delete_time_entry", allow({ change: { delete_time_entry: true } })],
+			["delete_everything", allow({ delete: { delete_everything: true } })],
+			["delete_tag", allow({ write: { delete_tag: true } })],
+			["delete_tag", allow({ delete: { delete_tag: false } })],
+			["get_account", allow({ settings: { get_account: true as never } })],
 			["constructor", allow({ read: { constructor: true } as never })],
 			["get_account", {}],
 			["get_account", allow({})],
@@ -237,7 +241,7 @@ describe("what Claude can do", () => {
 				reach: { ...solidtime.operations.list_tags!, routes: ["GET /things"], run: (_, call) => call("GET /secrets") },
 			},
 		};
-		const permissions = { ...allow({ read: { get_account: true } }), other: { enabled: true, read: { look: true, reach: true }, change: {}, settings: {} } };
+		const permissions = { ...allow({ read: { get_account: true } }), other: { enabled: true, read: { look: true, reach: true }, settings: {} } };
 		const keys = { ...KEYS, OTHER_KEY: "other-key" } as Env;
 		answers["GET https://other.example/things"] = () => Response.json({ fine: true });
 		expect(await runOperation("look", {}, keys, permissions, other)).toEqual({ fine: true });
@@ -252,21 +256,46 @@ describe("what Claude can do", () => {
 		expect(Object.keys(PERMISSIONS).sort()).toEqual(APPS.map((app) => app.id).sort());
 		for (const app of APPS) {
 			const own = (PERMISSIONS as Permissions)[app.id]!;
-			for (const kind of ["read", "change"] as const) {
-				const names = Object.entries(app.operations).filter(([, operation]) => operation.kind === kind).map(([name]) => name);
-				expect(Object.keys(own[kind]).sort(), `${app.id} ${kind}`).toEqual(names.sort());
+			for (const group of Object.keys(GROUPS) as Group[]) {
+				const names = Object.entries(app.operations).filter(([, operation]) => operation.group === group).map(([name]) => name);
+				expect(Object.keys(own[group] ?? {}).sort(), `${app.id} ${group}`).toEqual(names.sort());
 			}
 			for (const operation of Object.values(app.operations)) {
-				if (operation.kind === "read") for (const route of operation.routes) expect(route).toMatch(readOnly(app));
+				if (operation.group === "read") for (const route of operation.routes) expect(route).toMatch(readOnly(app));
 			}
 			for (const route of app.prepare.routes) expect(route).toMatch(readOnly(app));
 			for (const query of app.readQueries ?? []) expect(query).toMatch(/^query (?!.*(mutation|subscription))/s);
 		}
 	});
 
-	it("has no way to delete in solidtime, or to reach keys, members or exports", () => {
-		for (const route of Object.values(solidtime.operations).flatMap((operation) => operation.routes)) {
-			expect(route).not.toMatch(/^(DELETE|PUT|PATCH) |api-tokens|members\b|invitations|import|export|download/);
+	it("warns about the same things in permissions.ts as in the code", () => {
+		const app = { "\tsolidtime: {": solidtime, "\tgithub: {": github, "\tgithub_org: {": githubOrg };
+		let current: AppModule | undefined;
+		let checked = 0;
+		for (const line of permissionsFile.split("\n")) {
+			current = app[line as keyof typeof app] ?? current;
+			const [, name, comment = ""] = line.match(/^\t\t\t(\w+): (?:true|false),(?:\s*\/\/ (.*))?$/) ?? [];
+			if (!name) continue;
+			const shown = comment.match(/^[A-Z]{4,}(, [A-Z]{4,})*(?=\.|$)/)?.[0].split(", ") ?? [];
+			expect(shown, `${current!.id} ${name}`).toEqual([...(current!.operations[name]!.marks ?? [])]);
+			checked++;
+		}
+		expect(checked).toBe(APPS.flatMap((a) => Object.keys(a.operations)).length);
+	});
+
+	it("puts everything that deletes, emails, or touches people and keys in the right group", () => {
+		for (const [name, { routes, group, marks = [] }] of Object.entries(solidtime.operations)) {
+			const uses = (pattern: RegExp) => routes.some((route) => pattern.test(route));
+			expect(uses(/^DELETE |\/revoke$/), name).toBe(group === "delete");
+			if (uses(/\/(invitations|invite-placeholder)\b/) && uses(/^POST /)) expect([group, marks], name).toEqual(["share", expect.arrayContaining(["EMAILS"])]);
+			if (uses(/\/(export|download|download-e-invoice)$/)) expect(group, name).toBe("share");
+			if (uses(/api-tokens/)) expect(marks, name).toContain("KEYS");
+			if (uses(/\/members?\b/)) expect(marks, name).toContain("OTHERS");
+			// The answer to this would hold a key without limits.
+			expect(routes, name).not.toContain("POST /users/me/api-tokens");
+			// These need the owner's password, which an agent must never have.
+			expect(routes, name).not.toContain("DELETE /organizations/{organization}");
+			expect(routes, name).not.toContain("DELETE /users/{user}");
 		}
 	});
 
@@ -306,18 +335,20 @@ describe("GitHub commits", () => {
 	const WEEK = { start: "2026-12-14T08:00:00Z", end: "2026-12-21T08:00:00Z" };
 	const TOKENS = { GITHUB_COMMITS_TOKEN: "test-github-token" } as unknown as Env;
 	const reading: Permissions = {
-		github: { enabled: true, read: { list_my_commits: true }, change: {}, settings: {} },
-		github_org: { enabled: true, read: { list_my_commits: true }, change: {}, settings: {} },
+		github: { enabled: true, read: { list_my_commits: true }, settings: {} },
+		github_org: { enabled: true, read: { list_my_commits: true }, settings: {} },
 	};
 	const done = { hasNextPage: false, endCursor: null };
 	const repo = (name: string, pushedAt: string | null = "2026-12-20T00:00:00Z") => ({ id: `R_${name}`, nameWithOwner: `example/${name}`, pushedAt });
 	const commit = (oid: string, authoredDate: string, user: string | null = ME) => ({
 		oid, authoredDate, committedDate: authoredDate, message: `work ${oid}`, author: { user: user && { id: user } },
 	});
-	const branch = (name: string, nodes: unknown[], more = false) => ({ name, target: { history: { pageInfo: { hasNextPage: more }, nodes } } });
+	const branch = (name: string, nodes: unknown[], next: string | null = null) => ({
+		name, target: { id: `tip-${name}`, history: { pageInfo: { hasNextPage: next !== null, endCursor: next }, nodes } },
+	});
 
 	/** Answers like GitHub: by which question was asked. */
-	function gitHubAnswers(pages: unknown[][], branches: (repository: string, after: string | null) => unknown) {
+	function gitHubAnswers(pages: unknown[][], branches: (repository: string, after: string | null) => unknown, further: (tip: string, after: string) => unknown = () => null) {
 		vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 			const request = new Request(input as RequestInfo, init);
 			const body = await request.text();
@@ -329,6 +360,7 @@ describe("GitHub commits", () => {
 				const pageInfo = page + 1 < pages.length ? { hasNextPage: true, endCursor: String(page + 1) } : done;
 				return Response.json({ data: { viewer: { repositories: { pageInfo, nodes: pages[page] } } } });
 			}
+			if (query.startsWith("query MoreCommits")) return Response.json({ data: { node: further(variables.tip, variables.after) } });
 			return Response.json({ data: { node: branches(variables.repository, variables.after) } });
 		});
 	}
@@ -368,9 +400,46 @@ describe("GitHub commits", () => {
 		expect((await list()).commits).toHaveLength(2);
 	});
 
+	it("reads a busy branch to the end, and branches with the same tip once", async () => {
+		const many = (from: number, count: number) => Array.from({ length: count }, (_, i) => commit(`c${from + i}`, "2026-12-15T10:00:00Z"));
+		gitHubAnswers(
+			[[repo("one")]],
+			() => ({ refs: { pageInfo: done, nodes: [branch("main", many(0, 100), "p2"), { ...branch("main", many(0, 100), "p2"), name: "same" }] } }),
+			(tip, after) => {
+				expect(tip).toBe("tip-main");
+				return after === "p2"
+					? { history: { pageInfo: { hasNextPage: true, endCursor: "p3" }, nodes: [...many(100, 99), commit("x", "2026-12-15T10:00:00Z", "U_other")] } }
+					: { history: { pageInfo: done, nodes: many(199, 20) } };
+			},
+		);
+		const result = await list();
+		expect(result.commits).toHaveLength(219);
+		expect(result.incomplete).toBe(false);
+		expect(calls).toHaveLength(5); // who, repositories, branches, two further pages
+		expect(JSON.parse(calls.at(-1)!.body).variables).toMatchObject({ me: ME, since: WEEK.start, until: WEEK.end });
+	});
+
+	it("reads every repository before it reads a busy branch further, and says so when it stops", async () => {
+		gitHubAnswers(
+			[Array.from({ length: 20 }, (_, i) => repo(`r${i}`))],
+			(repository) => ({ refs: { pageInfo: done, nodes: [branch(`main-${repository}`, [commit(repository, "2026-12-15T10:00:00Z")], "p2")] } }),
+			(tip, after) => ({ history: { pageInfo: { hasNextPage: true, endCursor: `${after}+` }, nodes: [commit(`${tip}${after}`, "2026-12-15T10:00:00Z")] } }),
+		);
+		const result = await list();
+		expect(result.incomplete).toBe(true);
+		expect(result.could_not_read).toBeUndefined();
+		expect(new Set(result.commits.map((c: any) => c.repository)).size).toBe(20);
+		expect(calls.length).toBeLessThan(50);
+	});
+
+	it("says so when a branch's history is missing from the answer", async () => {
+		gitHubAnswers([[repo("one")]], () => ({ refs: { pageInfo: done, nodes: [{ name: "main", target: { id: "t", history: null } }] } }));
+		expect((await list()).incomplete).toBe(true);
+	});
+
 	it("says so when something could be missing, and stays under Cloudflare's limit", async () => {
 		gitHubAnswers([[repo("busy"), repo("closed")]], (repository) =>
-			repository === "R_closed" ? null : { refs: { pageInfo: done, nodes: [branch("main", [commit("a", "2026-12-15T10:00:00Z")], true)] } },
+			repository === "R_closed" ? null : { refs: { pageInfo: done, nodes: [branch("main", [commit("a", "2026-12-15T10:00:00Z")], "p2")] } },
 		);
 		expect(await list()).toMatchObject({ incomplete: true, could_not_read: ["example/closed"] });
 
@@ -380,6 +449,53 @@ describe("GitHub commits", () => {
 		expect(many.incomplete).toBe(true);
 		expect(calls.length).toBeLessThan(50);
 		expect(many.could_not_read.length + calls.length - 2).toBe(90);
+	});
+
+	describe("the other switches", () => {
+		const API = "https://api.github.com";
+		const every: Permissions = {
+			github: { enabled: true, read: Object.fromEntries(Object.keys(github.operations).map((name) => [name, true])), settings: {} },
+		};
+		const look = (name: string, args: unknown) => runOperation(name, args, TOKENS, every, github) as Promise<any>;
+		const answer = (path: string, body: unknown) => (answers[`GET ${API}${path}`] = () => Response.json(body as object));
+		beforeEach(() => {
+			answers[`POST ${API}/graphql`] = () => Response.json({ data: { viewer: { id: ME } } });
+		});
+		const PATCH = "@@ -1 +1 @@\n-SECRET-CODE";
+		const full = { sha: "abc", commit: { author: { name: "A", email: "SECRET@MAIL", date: "2026-12-15T10:00:00Z" }, message: "work" }, author: { login: "someone" }, files: [{ filename: "a.ts", status: "modified", additions: 1, deletions: 1, patch: PATCH, raw_url: "SECRET-URL" }] };
+
+		it("shows code only where it says so", async () => {
+			answer("/repos/example/one.js/commits/abc", full);
+			answer("/repos/example/one.js/compare/main...feature%2Fx", { status: "ahead", commits: [full], files: full.files });
+			const asked = { repository: "example/one.js", commit: "abc" };
+			const names = await look("list_commit_files", asked);
+			expect(names).toMatchObject({ author: "someone", files: [{ filename: "a.ts", additions: 1 }] });
+			expect(JSON.stringify(names)).not.toContain("SECRET");
+			expect(JSON.stringify(await look("compare_branches", { repository: "example/one.js", base: "main", head: "feature/x" }))).not.toContain("SECRET");
+			expect((await look("read_commit", asked)).files[0].changes).toBe(PATCH);
+			expect((await look("read_comparison", { repository: "example/one.js", base: "main", head: "feature/x" })).files[0].changes).toBe(PATCH);
+		});
+
+		it("reads a text file, and lists a folder without its contents", async () => {
+			answer("/repos/example/one/contents/docs/caf%C3%A9%20%23.md", { type: "file", encoding: "base64", path: "docs/café #.md", size: 6, content: "aMOpbGxv\n" });
+			expect((await look("read_file", { repository: "example/one", path: "docs/café #.md", ref: "main" })).text).toBe("héllo");
+			expect(calls.at(-1)!.url.searchParams.get("ref")).toBe("main");
+			await expect(look("list_files", { repository: "example/one", path: "docs/café #.md" })).rejects.toThrow("not a folder");
+			answer("/repos/example/one/contents/", [{ name: "a", path: "a", type: "file", size: 1, content: "SECRET" }]);
+			expect(await look("list_files", { repository: "example/one" })).toEqual({ items: [{ name: "a", path: "a", type: "file", size: 1 }] });
+		});
+
+		it("never lets a name or path lead to another address", async () => {
+			for (const path of ["../../../user/repos", "a/../b", "a//b", "/a", "a/.", "a\\b", "a\nb"]) {
+				await expect(look("read_file", { repository: "example/one", path }), path).rejects.toThrow("Invalid path");
+			}
+			for (const repository of ["example/..", "example/one/..", "../user", "example", "example/one?x"]) {
+				await expect(look("get_repository", { repository }), repository).rejects.toThrow();
+			}
+			await look("read_commit", { repository: "example/one", commit: "a/../../x?y#z" }).catch(() => {});
+			expect(calls.at(-1)!.url.href).toBe(`${API}/repos/example/one/commits/a%2F..%2F..%2Fx%3Fy%23z`);
+			expect(calls.every((c) => c.url.pathname === "/graphql" || c.url.pathname.startsWith("/repos/example/one/"))).toBe(true);
+		});
 	});
 
 	it("refuses any question that isn't one of its own", async () => {
@@ -415,9 +531,52 @@ describe("GitHub commits", () => {
 });
 
 describe("changes, once switched on", () => {
+	const TIME = `${API}/organizations/${ORG}/time-entries`;
+	const WITHIN = { period_start: PERIOD.start, period_end: PERIOD.end };
+	const every = allow(Object.fromEntries((["read", "write", "delete", "share", "admin"] as const).map((group) => [group, Object.fromEntries(Object.entries(solidtime.operations).filter(([, o]) => o.group === group).map(([name]) => [name, true]))])));
+
+	it("changes and deletes only the owner's own time, though solidtime would allow more", async () => {
+		answers[`GET ${TIME}`] = () => Response.json({ data: [{ id: ENTRY }] });
+		answers[`PUT ${TIME}/${ENTRY}`] = () => Response.json({ data: { id: ENTRY, description: "new", user_id: "hidden" } });
+		answers[`DELETE ${TIME}`] = () => Response.json({ success: [ENTRY], error: [] });
+		expect(await runOperation("update_time_entry", { time_entry_id: ENTRY, ...WITHIN, description: "new" }, KEYS, every)).toEqual({ id: ENTRY, description: "new" });
+		expect(JSON.parse(calls.at(-1)!.body)).toEqual({ description: "new" });
+		await runOperation("delete_time_entries", { time_entry_ids: [ENTRY], ...WITHIN }, KEYS, every);
+		expect(calls.at(-1)!.url.searchParams.getAll("ids[]")).toEqual([ENTRY]);
+		const checks = calls.filter((c) => c.method === "GET" && c.url.pathname.endsWith("/time-entries"));
+		expect(checks.map((c) => c.url.searchParams.get("member_id"))).toEqual([MEMBER, MEMBER]);
+
+		calls = [];
+		const other = { ...WITHIN, description: "x" };
+		await expect(runOperation("update_time_entry", { time_entry_id: ORG, ...other }, KEYS, every)).rejects.toThrow("Nothing was changed");
+		await expect(runOperation("update_time_entries", { time_entry_ids: [ENTRY, ORG], ...other }, KEYS, every)).rejects.toThrow("Nothing was changed");
+		await expect(runOperation("delete_time_entries", { time_entry_ids: [ENTRY, ORG], ...WITHIN }, KEYS, every)).rejects.toThrow("Nothing was changed");
+		expect(calls.every((c) => c.method === "GET")).toBe(true);
+	});
+
+	it("keeps a project's client when something else changes", async () => {
+		const project = `${API}/organizations/${ORG}/projects/${ENTRY}`;
+		answers[`GET ${project}`] = () => Response.json({ data: { id: ENTRY, name: "P", color: "#123456", is_billable: true, client_id: MEMBER, billable_rate: 100 } });
+		answers[`PUT ${project}`] = () => Response.json({ data: { id: ENTRY } });
+		await runOperation("update_project", { project_id: ENTRY, name: "New" }, KEYS, every);
+		expect(JSON.parse(calls.at(-1)!.body)).toEqual({ name: "New", color: "#123456", is_billable: true, client_id: MEMBER });
+	});
+
+	it("shares a report only through its own switch", async () => {
+		answers[`POST ${API}/organizations/${ORG}/reports`] = () => Response.json({ data: { id: ENTRY, shareable_link: "SECRET-LINK" } });
+		const report = { name: "R", ...PERIOD, group: "project", sub_group: "task", history_group: "day", is_public: true, member_ids: [ORG] };
+		expect(JSON.stringify(await runOperation("create_report", report, KEYS, every))).not.toContain("SECRET");
+		expect(JSON.parse(calls.at(-1)!.body)).toMatchObject({ is_public: false, properties: { member_ids: [MEMBER], group: "project" } });
+	});
+
+	it("copes with an empty answer", async () => {
+		answers[`DELETE ${API}/organizations/${ORG}/tags/${ENTRY}`] = () => new Response(null, { status: 204 });
+		expect(await runOperation("delete_tag", { tag_id: ENTRY }, KEYS, every)).toEqual({ done: true });
+	});
+
 	it("adds a time entry only for the owner", async () => {
 		answers[`POST ${API}/organizations/${ORG}/time-entries`] = () => Response.json({ data: { id: ENTRY } });
-		await runOperation("create_time_entry", { ...PERIOD, billable: true, member_id: "someone-else" }, KEYS, allow({ change: { create_time_entry: true } }));
+		await runOperation("create_time_entry", { ...PERIOD, billable: true, member_id: "someone-else" }, KEYS, allow({ write: { create_time_entry: true } }));
 		expect(JSON.parse(calls.at(-1)!.body)).toEqual({ ...PERIOD, billable: true, member_id: MEMBER });
 	});
 
@@ -430,7 +589,7 @@ describe("changes, once switched on", () => {
 			"create_draft_invoice",
 			{ invoice_recipient_id: ENTRY, reference: "INV-2", date: "2026-12-28", lines: [{ name: "Work", unit_price: 100, quantity: 1 }] },
 			KEYS,
-			allow({ change: { create_draft_invoice: true } }),
+			allow({ write: { create_draft_invoice: true } }),
 		);
 		expect(JSON.parse(calls.at(-1)!.body)).toMatchObject({ seller_name: "Me", seller_vatin: "SECRET-TAX", currency: "CAD", reference: "INV-2" });
 		expect(JSON.stringify(result)).not.toContain("SECRET");
@@ -443,7 +602,7 @@ describe("changes, once switched on", () => {
 		answers[`GET ${API}/organizations/${ORG}/invoice-settings`] = () => Response.json({ data: { seller_name: "Me" } });
 		answers[`POST ${API}/organizations/${ORG}/invoices`] = () => Response.json({ data: { id: ENTRY, status: "sent", entries: [] } });
 		const invoice = { invoice_recipient_id: ENTRY, reference: "INV-3", date: "2026-12-28", lines: [{ name: "Work", unit_price: 100, quantity: 1 }] };
-		const permissions = allow({ change: { create_draft_invoice: true } });
+		const permissions = allow({ write: { create_draft_invoice: true } });
 		expect(await runOperation("create_draft_invoice", invoice, KEYS, permissions)).toHaveProperty("warning");
 	});
 });

@@ -25,7 +25,10 @@ async function lastDeployed() {
 	return null;
 }
 
-/** Every setting in permissions.ts at a commit, as "solidtime / change / create_time_entry" = "false". */
+/**
+ * Every setting in permissions.ts at a commit, as "solidtime / create_time_entry" = "false".
+ * An action's group is left out of its name, so moving it to another group isn't shown as a new action.
+ */
 async function settingsAt(sha) {
 	let source;
 	try {
@@ -39,10 +42,22 @@ async function settingsAt(sha) {
 	const found = new Map();
 	const walk = (value, path) => {
 		if (value !== null && typeof value === "object") for (const key of Object.keys(value)) walk(value[key], [...path, key]);
-		else found.set(path.join(" / "), JSON.stringify(value));
+		else found.set((typeof value === "boolean" && path.length === 3 ? [path[0], path[2]] : path).join(" / "), JSON.stringify(value));
 	};
 	walk({ ...PERMISSIONS, "Who may sign in": OWNER_GITHUB_ID, "Where sign-ins go": ALLOWED_REDIRECT_URIS }, []);
 	return found;
+}
+
+/** What permissions.ts says about each action, from the comment behind it. */
+function notesAt(sha) {
+	const notes = new Map();
+	let app;
+	for (const line of git("show", `${sha}:permissions.ts`).split("\n")) {
+		app = line.match(/^\t(\w+): \{$/)?.[1] ?? app;
+		const [, name, note] = line.match(/^\t\t\t(\w+): (?:true|false),\s*\/\/ (.*)$/) ?? [];
+		if (name) notes.set(`${app} / ${name}`, note);
+	}
+	return notes;
 }
 
 const clean = (text) => String(text).replace(/[`|<>\r\n]/g, " ").slice(0, 200);
@@ -56,13 +71,23 @@ const changed = [...new Set([...before.keys(), ...after.keys()])].filter((key) =
 const files = base ? git("diff", "--name-only", base, head, "--").split("\n").filter(Boolean) : [];
 const others = files.filter((file) => file !== "permissions.ts");
 
+// New switches that start off allow nothing, so they come last and folded in. Everything else is shown.
+const newAndOff = changed.filter((key) => !before.has(key) && after.get(key) === "false");
+const real = changed.filter((key) => !newAndOff.includes(key));
+const notes = notesAt(head);
+
 const out = [];
 if (!base) out.push("# First deployment: read all the permissions");
-else if (changed.length) out.push(`# ⚠️ Permissions change: ${changed.length}`);
-else out.push("# Permissions stay the same");
-if (changed.length) {
-	out.push("", "| Setting | Now | After you approve |", "|---|---|---|");
-	for (const key of changed) out.push(`| ${clean(key)} | ${say(before.get(key))} | **${say(after.get(key))}** |`);
+else if (real.length) out.push(`# ⚠️ Permissions change: ${real.length}`);
+else out.push("# What agents may do stays the same");
+if (real.length) {
+	out.push("", "| Setting | Now | After you approve | What it is |", "|---|---|---|---|");
+	for (const key of real) out.push(`| ${clean(key)} | ${say(before.get(key))} | **${say(after.get(key))}** | ${clean(notes.get(key) ?? "")} |`);
+}
+if (newAndOff.length) {
+	out.push("", `<details><summary>${newAndOff.length} new switches, all off</summary>`, "");
+	for (const key of newAndOff) out.push(`- ${clean(key)}${notes.has(key) ? `: ${clean(notes.get(key))}` : ""}`);
+	out.push("", "</details>");
 }
 if (others.length) {
 	out.push("", "## Other files that change", "");

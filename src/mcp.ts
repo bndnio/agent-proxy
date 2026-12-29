@@ -1,25 +1,38 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { ZodError } from "zod";
-import { type Permissions, PERMISSIONS } from "../permissions";
 import { APPS } from "./apps";
 import { isAllowed, Refused, runOperation } from "./gate";
-import { type Env, SafeError } from "./types";
+import { type Env, MARKS, type Operation, SafeError } from "./types";
+
+const ABOUT =
+	"The owner chooses what is listed here. These apps can do more, but the owner has switched the rest off. " +
+	"If something you're asked for isn't listed, say that it's switched off or not available in this proxy, and don't look for a way around it.";
+
+/** Tells the agent what to watch out for, from the group and marks. */
+function describe({ description, group, marks = [] }: Operation<any>): string {
+	const warnings = [...(group === "delete" ? ["deletes or removes for good"] : []), ...marks.map((mark) => MARKS[mark])];
+	if (group === "read" || warnings.length === 0) return description;
+	return `${description} Check with the owner before calling this. It ${warnings.join("; ")}.`;
+}
 
 export function mcpHandler(env: Env) {
 	return createMcpHandler(() => {
-		const server = new McpServer({ name: "agent-proxy", version: "1.0.0" });
+		const server = new McpServer({ name: "agent-proxy", version: "1.0.0" }, { instructions: ABOUT });
 		for (const app of APPS) {
-			if ((PERMISSIONS as Permissions)[app.id]?.enabled !== true) continue; // an app that is off isn't shown at all
 			for (const [name, operation] of Object.entries(app.operations)) {
-				const on = isAllowed(app, name);
+				// Only what is allowed is listed. runOperation checks the permission again on every call.
+				if (!isAllowed(app, name)) continue;
 				server.registerTool(
 					`${app.id}_${name}`,
 					{
 						title: `${app.title}: ${operation.title}`,
-						// Operations that are off stay visible so an agent can say that they are off. Calling one is refused.
-						description: on ? operation.description : `NOT ALLOWED by the owner. Calling it is refused. ${operation.description}`,
+						description: describe(operation),
 						inputSchema: operation.input,
-						annotations: { readOnlyHint: operation.kind === "read", destructiveHint: false, openWorldHint: false },
+						annotations: {
+							readOnlyHint: operation.group === "read",
+							destructiveHint: operation.group === "delete" || operation.marks?.includes("PERMANENT") === true,
+							openWorldHint: operation.group === "share",
+						},
 					},
 					async (args: unknown) => {
 						const started = Date.now();
