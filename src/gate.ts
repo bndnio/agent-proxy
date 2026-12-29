@@ -36,6 +36,9 @@ export class Refused extends SafeError {}
 function caller(app: AppModule, key: string, allowed: readonly Route[]): Caller {
 	return async (route, options = {}) => {
 		if (!allowed.includes(route)) throw new Refused("Refused: the proxy does not allow this request.");
+		if (route === "POST /graphql" && !app.readQueries?.includes(options.body?.query as string)) {
+			throw new Refused("Refused: the proxy does not allow this request.");
+		}
 		const [method, template] = route.split(" ") as [string, string];
 		const path = template.replace(/\{(\w+)\}/g, (_, name: string) => {
 			const value = options.params?.[name];
@@ -57,6 +60,7 @@ function caller(app: AppModule, key: string, allowed: readonly Route[]): Caller 
 				headers: {
 					Authorization: `Bearer ${key}`,
 					Accept: "application/json",
+					"User-Agent": "agent-proxy",
 					...(options.body ? { "Content-Type": "application/json" } : {}),
 				},
 				body: options.body ? JSON.stringify(options.body) : undefined,

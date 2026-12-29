@@ -2,7 +2,7 @@
 
 A small service that sits between agents, such as Claude, and the apps you use. An agent can do only what **[`permissions.ts`](permissions.ts)** allows, and never sees an app's key.
 
-Each app is its own module. [solidtime](https://www.solidtime.io) is the first. Its own keys can't be limited: every key can do everything your account can, including deleting.
+Each app is its own module. The first two are [solidtime](https://www.solidtime.io) and GitHub. solidtime's own keys can't be limited: every key can do everything your account can, including deleting.
 
 ## What agents can do
 
@@ -16,7 +16,11 @@ Read [`permissions.ts`](permissions.ts). Each app has one section, split into lo
 | Add a time entry | refused |
 | Make a draft invoice, for you to check and send | allowed |
 
-Anything else has no code here and can't be done: deleting, keys, members, settings, imports, exports, and sending or changing invoices.
+| GitHub | |
+|---|---|
+| Your own commits: repository, branch, time and message | allowed |
+
+Anything else has no code here and can't be done. In solidtime that means deleting, keys, members, settings, imports, exports, and sending or changing invoices.
 
 ## How a change goes live
 
@@ -59,8 +63,19 @@ Do these in order. Step 1 comes first because without it nothing waits for you.
 5. **A smaller token.** Make a new token with the role Editor on the agent-proxy Worker only, put it in `CLOUDFLARE_API_TOKEN` in place of the first one, and delete the first one. It can update this Worker and nothing else in the account. The first token had to be wider, because creating a Worker needs more.
 6. **Your sign-in.** On GitHub: your profile picture > Settings > Developer settings > OAuth Apps > New. Homepage URL is ADDRESS, callback URL is ADDRESS followed by `/callback`. Generate a client secret.
 7. **The solidtime key.** In solidtime: Profile Settings > Create API Token.
-8. **The keys go in Cloudflare.** Workers & Pages > agent-proxy > Settings > Variables and Secrets. Add three, each with the type Secret: `SOLIDTIME_API_TOKEN`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`. Deployments keep them.
-9. **Claude.** On the web: Customize > Connectors > Add > Add custom connector, with ADDRESS followed by `/mcp`. Choose OAuth, and Automatic registration (DCR) if asked. Then sign in with GitHub.
+8. **The GitHub token**, to read your commits. This is separate from the sign-in in step 6. On GitHub: your profile picture > Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate new token.
+   - Resource owner: your own account.
+   - Repository access: Only select repositories, and pick them.
+   - Permissions: Repository permissions > Contents > Read-only. GitHub adds Metadata by itself. Nothing else.
+   - Expiration: your choice. When it ends, make a new one and replace the secret.
+
+   For an organization's repositories, make a second token with the organization as the resource owner. The organization may have to approve it. This works only if you're a member, not an outside collaborator.
+9. **The keys go in Cloudflare.** Workers & Pages > agent-proxy > Settings > Variables and Secrets. Add these, each with the type Secret. Deployments keep them.
+   - `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`, from step 6
+   - `SOLIDTIME_API_TOKEN`, from step 7
+   - `GITHUB_COMMITS_TOKEN`, from step 8
+   - `GITHUB_ORG_COMMITS_TOKEN`, only if you made the second token
+10. **Claude.** On the web: Customize > Connectors > Add > Add custom connector, with ADDRESS followed by `/mcp`. Choose OAuth, and Automatic registration (DCR) if asked. Then sign in with GitHub.
 
 ## Add an app
 
@@ -79,4 +94,6 @@ One app: set `enabled: false` and approve, or revoke its key in the app, which w
 - One GitHub account can sign in, set in `permissions.ts` and checked on every call. Sign-ins go only to Claude's own address.
 - Cloudflare's Logs tab shows which operation ran and whether it was refused, never the contents.
 - solidtime's invoices are part of its hosted product. The addresses used here come from solidtime's published API client and have not been tried on a real account. A draft invoice made here has no tax, discount or bank details: add those in solidtime before you send it. If solidtime doesn't mark it as a draft, the answer says so.
+- GitHub has no permission for reading commits only. Contents (read) also lets the token itself read the code in the repositories you pick, and any token can read public repositories. The proxy asks for neither: it sends three fixed questions, and none of them asks for code or file names. Your public repositories may show up even if you didn't pick them.
+- Commits are found through your GitHub account, on branches that still exist. Commits made with an email address that isn't linked to your account, or left on a deleted branch, don't show.
 - To work on it: `npm install`, `npm test`, `npm run typecheck`. The tests never contact the real apps.

@@ -34,6 +34,26 @@ export const PERMISSIONS = {
 		// Fill in "organization" only if the solidtime login belongs to more than one.
 		settings: { organization: "" },
 	},
+
+	// The owner's own GitHub account. Its token decides which repositories are included.
+	github: {
+		enabled: true,
+		read: {
+			list_my_commits: true, // the owner's own commits: repository, branch, time and message, never code
+		},
+		change: {},
+		settings: {},
+	},
+
+	// One GitHub organization, which needs a token of its own. Does nothing until that token is added.
+	github_org: {
+		enabled: true,
+		read: {
+			list_my_commits: true, // the same, for the owner's commits in that organization
+		},
+		change: {},
+		settings: {},
+	},
 } as const satisfies Permissions;
 
 /** The one GitHub account that may sign in, by its number. A user name can change hands, a number can't. */

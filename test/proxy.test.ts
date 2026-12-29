@@ -3,6 +3,7 @@ import { env as testEnv } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Permissions } from "../permissions";
 import { APPS } from "../src/apps";
+import { github, githubOrg } from "../src/apps/github";
 import { solidtime } from "../src/apps/solidtime";
 import { runOperation as runGated } from "../src/gate";
 import worker from "../src/index";
@@ -46,6 +47,8 @@ const allow = (part: Partial<Permissions[string]>): Permissions => ({
 });
 const runOperation = (name: string, args: unknown, keys: Env = KEYS, permissions?: Permissions, app: AppModule = solidtime) =>
 	runGated(app, name, args, keys, permissions);
+/** What a reading operation may use: GET, or fixed questions where the app needs them. */
+const readOnly = (app: AppModule) => (app.readQueries ? /^(GET \/|POST \/graphql$)/ : /^GET \//);
 const solidtimeCalls = () => calls.filter((c) => c.url.host === "app.solidtime.io");
 
 beforeEach(() => {
@@ -254,9 +257,10 @@ describe("what Claude can do", () => {
 				expect(Object.keys(own[kind]).sort(), `${app.id} ${kind}`).toEqual(names.sort());
 			}
 			for (const operation of Object.values(app.operations)) {
-				if (operation.kind === "read") for (const route of operation.routes) expect(route).toMatch(/^GET /);
+				if (operation.kind === "read") for (const route of operation.routes) expect(route).toMatch(readOnly(app));
 			}
-			for (const route of app.prepare.routes) expect(route).toMatch(/^GET /);
+			for (const route of app.prepare.routes) expect(route).toMatch(readOnly(app));
+			for (const query of app.readQueries ?? []) expect(query).toMatch(/^query (?!.*(mutation|subscription))/s);
 		}
 	});
 
@@ -294,6 +298,119 @@ describe("what Claude can do", () => {
 		const one = { id: MEMBER, organization: { id: ORG, name: "A", currency: "CAD" } };
 		answers[`GET ${API}/users/me/memberships`] = () => Response.json({ data: [one, one] });
 		await expect(runOperation("list_tags", {})).rejects.toThrow("several organizations");
+	});
+});
+
+describe("GitHub commits", () => {
+	const ME = "U_me";
+	const WEEK = { start: "2026-12-14T08:00:00Z", end: "2026-12-21T08:00:00Z" };
+	const TOKENS = { GITHUB_COMMITS_TOKEN: "test-github-token" } as unknown as Env;
+	const reading: Permissions = {
+		github: { enabled: true, read: { list_my_commits: true }, change: {}, settings: {} },
+		github_org: { enabled: true, read: { list_my_commits: true }, change: {}, settings: {} },
+	};
+	const done = { hasNextPage: false, endCursor: null };
+	const repo = (name: string, pushedAt: string | null = "2026-12-20T00:00:00Z") => ({ id: `R_${name}`, nameWithOwner: `example/${name}`, pushedAt });
+	const commit = (oid: string, authoredDate: string, user: string | null = ME) => ({
+		oid, authoredDate, committedDate: authoredDate, message: `work ${oid}`, author: { user: user && { id: user } },
+	});
+	const branch = (name: string, nodes: unknown[], more = false) => ({ name, target: { history: { pageInfo: { hasNextPage: more }, nodes } } });
+
+	/** Answers like GitHub: by which question was asked. */
+	function gitHubAnswers(pages: unknown[][], branches: (repository: string, after: string | null) => unknown) {
+		vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+			const request = new Request(input as RequestInfo, init);
+			const body = await request.text();
+			calls.push({ method: request.method, url: new URL(request.url), headers: request.headers, body, redirect: request.redirect });
+			const { query, variables } = JSON.parse(body);
+			if (query.startsWith("query Who")) return Response.json({ data: { viewer: { id: ME } } });
+			if (query.startsWith("query Repositories")) {
+				const page = Number(variables.after ?? 0);
+				const pageInfo = page + 1 < pages.length ? { hasNextPage: true, endCursor: String(page + 1) } : done;
+				return Response.json({ data: { viewer: { repositories: { pageInfo, nodes: pages[page] } } } });
+			}
+			return Response.json({ data: { node: branches(variables.repository, variables.after) } });
+		});
+	}
+	const list = (args: unknown = WEEK, app = github, keys = TOKENS) => runOperation("list_my_commits", args, keys, reading, app) as Promise<any>;
+
+	it("returns only the owner's commits, once each, from every branch and repository", async () => {
+		gitHubAnswers([[repo("one"), repo("two")], [repo("old", "2026-11-01T00:00:00Z"), repo("empty", null)]], (repository) => ({
+			refs: {
+				pageInfo: done,
+				nodes:
+					repository === "R_one"
+						? [branch("main", [commit("a", "2026-12-16T10:00:00Z")]), branch("draft", [commit("a", "2026-12-16T10:00:00Z"), commit("b", "2026-12-15T10:00:00Z")])]
+						: [branch("main", [commit("c", "2026-12-17T10:00:00Z"), commit("d", "2026-12-17T11:00:00Z", "U_other"), commit("e", "2026-12-17T12:00:00Z", null)]), { name: "odd", target: {} }],
+			},
+		}));
+		expect(await list()).toEqual({
+			commits: [
+				{ repository: "example/one", branch: "draft", authored_at: "2026-12-15T10:00:00Z", committed_at: "2026-12-15T10:00:00Z", message: "work b" },
+				{ repository: "example/one", branch: "main", authored_at: "2026-12-16T10:00:00Z", committed_at: "2026-12-16T10:00:00Z", message: "work a" },
+				{ repository: "example/two", branch: "main", authored_at: "2026-12-17T10:00:00Z", committed_at: "2026-12-17T10:00:00Z", message: "work c" },
+			],
+			repositories_with_pushes: ["example/one", "example/two"],
+			incomplete: false,
+		});
+		const asked = JSON.parse(calls.at(-1)!.body).variables;
+		expect(asked).toMatchObject({ me: ME, since: WEEK.start, until: WEEK.end });
+		expect(calls.every((c) => c.url.href === "https://api.github.com/graphql" && c.headers.get("Authorization") === "Bearer test-github-token")).toBe(true);
+		expect(calls.every((c) => c.headers.get("User-Agent") === "agent-proxy")).toBe(true);
+	});
+
+	it("reads every page of branches", async () => {
+		gitHubAnswers([[repo("one")]], (_, after) => ({
+			refs: after
+				? { pageInfo: done, nodes: [branch("z", [commit("b", "2026-12-16T10:00:00Z")])] }
+				: { pageInfo: { hasNextPage: true, endCursor: "next" }, nodes: [branch("a", [commit("a", "2026-12-15T10:00:00Z")])] },
+		}));
+		expect((await list()).commits).toHaveLength(2);
+	});
+
+	it("says so when something could be missing, and stays under Cloudflare's limit", async () => {
+		gitHubAnswers([[repo("busy"), repo("closed")]], (repository) =>
+			repository === "R_closed" ? null : { refs: { pageInfo: done, nodes: [branch("main", [commit("a", "2026-12-15T10:00:00Z")], true)] } },
+		);
+		expect(await list()).toMatchObject({ incomplete: true, could_not_read: ["example/closed"] });
+
+		calls = [];
+		gitHubAnswers([Array.from({ length: 90 }, (_, i) => repo(`r${i}`))], () => ({ refs: { pageInfo: done, nodes: [] } }));
+		const many = await list();
+		expect(many.incomplete).toBe(true);
+		expect(calls.length).toBeLessThan(50);
+		expect(many.could_not_read.length + calls.length - 2).toBe(90);
+	});
+
+	it("refuses any question that isn't one of its own", async () => {
+		const meddling: AppModule = {
+			...github,
+			prepare: { routes: [], run: async () => ({}) },
+			operations: {
+				list_my_commits: { ...github.operations.list_my_commits!, run: (_, call) => call("POST /graphql", { body: { query: "mutation { deleteRef }" } }) },
+			},
+		};
+		await expect(list(WEEK, meddling)).rejects.toThrow("Refused");
+		expect(calls).toHaveLength(0);
+	});
+
+	it("keeps the organization's token apart, and asks for it when it's missing", async () => {
+		await expect(list(WEEK, githubOrg)).rejects.toThrow("The GitHub organization key has not been added");
+		gitHubAnswers([[repo("one")]], () => ({ refs: { pageInfo: done, nodes: [] } }));
+		await list(WEEK, githubOrg, { ...TOKENS, GITHUB_ORG_COMMITS_TOKEN: "test-org-token" } as unknown as Env);
+		expect(calls.every((c) => c.headers.get("Authorization") === "Bearer test-org-token")).toBe(true);
+	});
+
+	it("rejects long, backward and unclear periods", async () => {
+		for (const period of [{ start: WEEK.end, end: WEEK.start }, { start: "2026-01-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }, { start: "last week", end: "now" }]) {
+			await expect(list(period)).rejects.toThrow();
+		}
+		expect(calls).toHaveLength(0);
+	});
+
+	it("passes on nothing GitHub says when it can't answer", async () => {
+		answers["POST https://api.github.com/graphql"] = () => Response.json({ errors: [{ message: "SECRET-DETAIL" }] });
+		await expect(list()).rejects.toThrow(/^GitHub could not answer that\.$/);
 	});
 });
 

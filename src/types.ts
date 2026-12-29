@@ -25,7 +25,7 @@ export interface CallOptions {
 export type Caller = (route: Route, options?: CallOptions) => Promise<any>;
 
 export interface Operation<Context> {
-	/** Must match the part of permissions.ts it is listed in. A "read" can only use GET. */
+	/** Must match the part of permissions.ts it is listed in. A "read" can only use GET, or the app's `readQueries`. */
 	kind: "read" | "change";
 	title: string;
 	description: string;
@@ -43,6 +43,11 @@ export interface AppModule<Context = any> {
 	baseUrl: `https://${string}`;
 	/** Name of the Cloudflare secret that holds this app's key. */
 	secret: string;
+	/**
+	 * For apps whose reading goes through "POST /graphql": the exact questions that may be sent.
+	 * The proxy refuses any other text on that route, so it can't be used to change anything.
+	 */
+	readQueries?: readonly string[];
 	/** Runs before every operation, for example to find out whose account this is. */
 	prepare: { routes: readonly Route[]; run(call: Caller, settings: Readonly<Record<string, string>>): Promise<Context> };
 	operations: Record<string, Operation<Context>>;
