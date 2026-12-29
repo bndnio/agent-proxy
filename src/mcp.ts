@@ -1,8 +1,9 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { ZodError } from "zod";
 import { APPS } from "./apps";
-import { isAllowed, Refused, runOperation } from "./gate";
-import { type Env, MARKS, type Operation, SafeError } from "./types";
+import type { Control } from "./control";
+import { Refused, runOperation, whyNot } from "./gate";
+import { type Access, type Env, MARKS, type Operation, SafeError } from "./types";
 
 const ABOUT =
 	"The owner chooses what is listed here. These apps can do more, but the owner has switched the rest off. " +
@@ -15,13 +16,38 @@ function describe({ description, level, marks = [] }: Operation<any>): string {
 	return `${description} Check with the owner before calling this. It ${warnings.join("; ")}.`;
 }
 
-export function mcpHandler(env: Env) {
+/** Notes an action and how it ended, for the owner's page. */
+export type Recorder = (action: string, outcome: Parameters<Control["record"]>[2]) => void;
+
+/** Actions that aren't allowed aren't listed, so calling one never reaches the code below. This notes the attempt. */
+export function noteRefusals(body: string, access: Access, record: Recorder) {
+	let messages: any;
+	try {
+		messages = [JSON.parse(body)].flat();
+	} catch {
+		return;
+	}
+	for (const message of messages.slice(0, 20)) {
+		if (message?.method !== "tools/call") continue;
+		for (const app of APPS) {
+			const name = String(message.params?.name ?? "");
+			const operation = name.startsWith(`${app.id}_`) ? name.slice(app.id.length + 1) : "";
+			if (!Object.hasOwn(app.operations, operation)) continue;
+			const reason = whyNot(app, operation, access);
+			if (reason) record(`${app.id}/${operation}`, reason);
+		}
+	}
+}
+
+export function mcpHandler(env: Env, access: Access, record: Recorder) {
 	return createMcpHandler(() => {
 		const server = new McpServer({ name: "agent-proxy", version: "1.0.0" }, { instructions: ABOUT });
+		let listed = 0;
 		for (const app of APPS) {
 			for (const [name, operation] of Object.entries(app.operations)) {
 				// Only what is allowed is listed. runOperation checks the permission again on every call.
-				if (!isAllowed(app, name)) continue;
+				if (whyNot(app, name, access) !== null) continue;
+				listed++;
 				server.registerTool(
 					`${app.id}_${name}`,
 					{
@@ -36,11 +62,13 @@ export function mcpHandler(env: Env) {
 					},
 					async (args: unknown) => {
 						const started = Date.now();
-						const done = (outcome: string) =>
-							// A usage log for the owner, in Cloudflare's Logs tab. Names and outcomes only, never contents.
+						// For the owner's page, and for Cloudflare's Logs tab. Names and outcomes only, never contents.
+						const done = (outcome: "ok" | "failed" | "refused") => {
 							console.log(JSON.stringify({ app: app.id, operation: name, outcome, ms: Date.now() - started }));
+							record(`${app.id}/${name}`, outcome === "refused" ? "code" : outcome);
+						};
 						try {
-							const result = await runOperation(app, name, args, env);
+							const result = await runOperation(app, name, args, env, access);
 							done("ok");
 							return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
 						} catch (error) {
@@ -50,6 +78,11 @@ export function mcpHandler(env: Env) {
 					},
 				);
 			}
+		}
+		if (listed === 0) {
+			// Without this, a connection with nothing switched on would look broken instead of empty.
+			server.server.registerCapabilities({ tools: {} });
+			server.server.setRequestHandler("tools/list", () => ({ tools: [] }));
 		}
 		return server;
 	});

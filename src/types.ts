@@ -1,8 +1,17 @@
 import type { z } from "zod";
+import type { Control } from "./control";
 
 export interface Env {
 	OAUTH_KV: KVNamespace;
 	REGISTER_LIMITER: RateLimit;
+	/** Who may connect, what each may do, and the activity. */
+	CONTROL: DurableObjectNamespace<Control>;
+	// The owner's page. Without all of the first four it stays closed.
+	PANEL_HOST?: string;
+	PANEL_EMAIL?: string;
+	ACCESS_TEAM?: string;
+	ACCESS_AUD?: string;
+	PANEL_SETUP_CODE?: string;
 	GITHUB_CLIENT_ID?: string;
 	GITHUB_CLIENT_SECRET?: string;
 	// Each app's key is a Cloudflare secret too, under the name its module gives in `secret`.
@@ -11,6 +20,21 @@ export interface Env {
 /** What is stored, encrypted, with a sign-in. Never a token of any kind. */
 export interface SignedIn {
 	githubId: number;
+	/** Which connection this sign-in belongs to. Sign-ins from before the page existed have none, and are Claude's. */
+	connection?: string;
+}
+/** An agent that sent a key of its own instead. */
+export interface KeyHolder {
+	connection: string;
+	byKey: true;
+}
+
+/** What the owner's page allows one connection. permissions.ts still comes first. */
+export interface Access {
+	/** App ids. */
+	apps: ReadonlySet<string>;
+	/** As "app/operation". */
+	actions: ReadonlySet<string>;
 }
 
 export type Route = `${"GET" | "POST" | "PUT" | "PATCH" | "DELETE"} /${string}`;

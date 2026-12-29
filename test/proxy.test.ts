@@ -1,13 +1,16 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
+import { getOAuthApi } from "@cloudflare/workers-oauth-provider";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Permissions } from "../permissions";
 import { APPS } from "../src/apps";
 import { github, githubOrg } from "../src/apps/github";
 import { solidtime } from "../src/apps/solidtime";
+import { control } from "../src/control";
 import { runOperation as runGated } from "../src/gate";
 import worker from "../src/index";
-import { type AppModule, type Env, type Level, LEVELS } from "../src/types";
+import { signOut } from "../src/sign-in";
+import { type Access, type AppModule, type Env, type Level, LEVELS } from "../src/types";
 import permissionsFile from "../permissions.ts?raw";
 
 const env = testEnv as unknown as Env;
@@ -58,7 +61,9 @@ const only = (app: AppModule, switches: Record<string, unknown>, more: Partial<P
 const allow = (...names: string[]) => only(solidtime, Object.fromEntries(names.map((name) => [name, true])));
 const everything = (app: AppModule) => only(app, Object.fromEntries(Object.keys(app.operations).map((name) => [name, true])));
 const runOperation = (name: string, args: unknown, keys: Env = KEYS, permissions?: Permissions, app: AppModule = solidtime) =>
-	runGated(app, name, args, keys, permissions);
+	runGated(app, name, args, keys, all, permissions);
+/** A connection with everything switched on, so that permissions.ts is what decides. */
+const all: Access = { apps: new Set(APPS.map((app) => app.id).concat("other")), actions: { has: () => true } as unknown as ReadonlySet<string> };
 /** What a reading operation may use: GET, or fixed questions where the app needs them. */
 const readOnly = (app: AppModule) => (app.readQueries ? /^(GET \/|POST \/graphql$)/ : /^GET \//);
 const solidtimeCalls = () => calls.filter((c) => c.url.host === "app.solidtime.io");
@@ -106,7 +111,7 @@ async function challenge() {
 }
 
 /** Walks the same steps as Claude and a browser, up to GitHub's return. */
-async function signInToGitHubReturn() {
+async function signInToGitHubReturn(choose: Record<string, string> = { choice: "claude" }) {
 	const { client_id } = (await (await register()).json()) as { client_id: string };
 	const query = new URLSearchParams({
 		response_type: "code", client_id, redirect_uri: CALLBACK, state: "claude-state", scope: "agent-proxy",
@@ -116,14 +121,18 @@ async function signInToGitHubReturn() {
 	const handle = (await consent.text()).match(/name="handle" value="([^"]+)"/)![1]!;
 	const toGitHub = await post("/authorize", { handle, decision: "approve" }, { Cookie: cookies(consent) });
 	const github = new URL(toGitHub.headers.get("Location")!);
-	const back = await send(`/callback?code=gh-code&state=${encodeURIComponent(github.searchParams.get("state")!)}`, {
+	const asked = await send(`/callback?code=gh-code&state=${encodeURIComponent(github.searchParams.get("state")!)}`, {
 		headers: { Cookie: cookies(toGitHub) },
 	});
-	return { client_id, consent, github, back };
+	if (asked.status !== 200) return { client_id, consent, github, back: asked };
+	expect(asked.headers.get("Location")).toBeNull();
+	expect(asked.headers.get("Set-Cookie")).toContain("SameSite=Strict");
+	const back = await post("/connect", choose, { Cookie: cookies(asked), Origin: ORIGIN });
+	return { client_id, consent, github, back, asked };
 }
 
-async function accessToken(): Promise<string> {
-	const { client_id, back } = await signInToGitHubReturn();
+async function accessToken(choose?: Record<string, string>): Promise<string> {
+	const { client_id, back } = await signInToGitHubReturn(choose);
 	const returned = new URL(back.headers.get("Location")!);
 	expect(returned.origin + returned.pathname).toBe(CALLBACK);
 	expect(returned.searchParams.get("state")).toBe("claude-state");
@@ -174,6 +183,48 @@ describe("sign-in", () => {
 		expect(back.status).toBe(302);
 		const stored = await env.OAUTH_KV.list();
 		for (const { name } of stored.keys) expect((await env.OAUTH_KV.get(name)) ?? "").not.toContain("gh-token");
+	});
+
+	it("ties each sign-in to the connection the owner chose, and a new one starts with nothing", async () => {
+		const one = await signInToGitHubReturn({ choice: "", name: "Second Claude" });
+		expect(await one.asked!.text()).toContain("signing in again");
+		const token = await accessToken({ choice: "", name: "Third Claude" });
+		expect((await mcp(token, "tools/list")).tools).toEqual([]);
+		const third = (await control(env).state()).connections.find((c) => c.name === "Third Claude")!;
+		expect(third).toMatchObject({ kind: "signin", apps: [], actions: [] });
+		await control(env).apply({ type: "revoke", id: third.id }, null, { origin: "", host: "" });
+		expect((await signInToGitHubReturn({ choice: third.id })).back.status).toBe(400);
+		expect((await signInToGitHubReturn({ choice: "made-up" })).back.status).toBe(400);
+	});
+
+	it("keeps sign-ins from before connections existed, as Claude's", async () => {
+		const oauth = getOAuthApi<Env>(
+			{ apiRoute: "/mcp", apiHandler: { fetch: () => new Response() }, defaultHandler: { fetch: () => new Response() }, authorizeEndpoint: "/authorize", tokenEndpoint: "/oauth/token", resourceMetadata: { resource: `${ORIGIN}/mcp`, authorization_servers: [ORIGIN] } },
+			env,
+		);
+		const { client_id } = (await (await register()).json()) as { client_id: string };
+		// The way the first version of this proxy finished a sign-in.
+		const { redirectTo } = await oauth.completeAuthorization({
+			request: { responseType: "code", clientId: client_id, redirectUri: CALLBACK, scope: ["agent-proxy"], state: "s", codeChallenge: await challenge(), codeChallengeMethod: "S256", resource: `${ORIGIN}/mcp` },
+			userId: String(OWNER), metadata: {}, scope: ["agent-proxy"], props: { githubId: OWNER },
+		});
+		const answer = await post("/oauth/token", { grant_type: "authorization_code", client_id, redirect_uri: CALLBACK, code_verifier: VERIFIER, code: new URL(redirectTo).searchParams.get("code")!, resource: `${ORIGIN}/mcp` });
+		const { access_token } = (await answer.json()) as { access_token: string };
+		expect((await mcp(access_token, "tools/list")).tools.length).toBeGreaterThan(5);
+
+		// Signing out one connection ends its own sign-ins only.
+		const other = await accessToken({ choice: "", name: "Other" });
+		await signOut(env, "claude");
+		expect((await send("/mcp", { method: "POST", body: "{}", headers: { Authorization: `Bearer ${access_token}` } })).status).toBe(401);
+		expect((await mcp(other, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } })).serverInfo.name).toBe("agent-proxy");
+	});
+
+	it("finishes a sign-in only in the browser that started it, once", async () => {
+		const { asked } = await signInToGitHubReturn();
+		const cookie = cookies(asked!);
+		expect((await post("/connect", { choice: "claude" }, { Cookie: cookie, Origin: ORIGIN })).status, "twice").toBe(400);
+		expect((await post("/connect", { choice: "claude" }, { Origin: ORIGIN })).status, "no cookie").toBe(400);
+		expect((await post("/connect", { choice: "claude" }, { Cookie: cookie, Origin: "https://evil.example" })).status, "another site").toBe(400);
 	});
 
 	it("refuses every other GitHub account", async () => {

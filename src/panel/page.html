@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Agent access</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style nonce="__NONCE__">
+/* Follows the device. The switch in the header sets data-look, which wins. */
+:root{color-scheme:light dark;--bg:light-dark(#f5f4f7,#0f0f13);--card:light-dark(#fff,#18181f);--hover:light-dark(#faf9fd,#1d1d25);--up:light-dark(#eceaf2,#22222b);--ink:light-dark(#17161d,#f3f2f7);--dim:light-dark(#5b586b,#a9a7b8);--line:light-dark(#e2dfea,#2c2c37);--edge:light-dark(#86829a,#6f6d80);--track:light-dark(#8e8aa0,#6f6d80);--inv:light-dark(#fff,#0f0f13);
+--read:light-dark(#0a7560,#7fe3c8);--write:light-dark(#6540d8,#b9a6ff);--delete:light-dark(#c12e1c,#ff8272);--share:light-dark(#8a5600,#ffc670);--manage:light-dark(#ad276e,#ff9ccb)}
+:root[data-look=light]{color-scheme:light}:root[data-look=dark]{color-scheme:dark}
+.read{--c:var(--read)}.write{--c:var(--write)}.delete{--c:var(--delete)}.share{--c:var(--share)}.admin{--c:var(--manage)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:600;line-height:1.12;margin:0;letter-spacing:-.02em}
+h1{font-size:clamp(32px,5vw,46px)}h2{font-size:22px}h3{font-size:16px;letter-spacing:0}p{margin:0}
+button,select,input{font:inherit;color:inherit}button{cursor:pointer}a{color:var(--ink)}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.wrap{max-width:1040px;margin:auto;padding-inline:max(16px,3vw)}
+.top{border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;flex-wrap:wrap;gap:0 28px;align-items:center;padding-block:10px}
+.top b{font-size:18px;font-weight:600;margin-right:auto}.top nav{display:flex;gap:4px}
+.top nav a{color:var(--dim);text-decoration:none;padding:0 14px;min-height:44px;display:flex;align-items:center;border-radius:22px}
+.top nav a:hover{color:var(--ink)}.top nav a[aria-current]{background:var(--up);color:var(--ink);font-weight:500}
+.look{display:flex;background:var(--up);border-radius:22px}.look button{width:44px;height:44px;border:0;background:none;border-radius:22px;color:var(--dim);display:grid;place-items:center}.look button:hover{color:var(--ink)}.look button[aria-pressed=true]{background:var(--ink);color:var(--inv)}
+main{padding-block:36px 140px}
+.head{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:center;justify-content:space-between;margin-bottom:26px}
+.head>div{flex:1 1 320px}.dim{color:var(--dim)}.head p{margin-top:10px;max-width:60ch}
+.btn{min-height:44px;padding:0 18px;border-radius:22px;border:1px solid var(--edge);background:none;font-weight:500}.btn:hover{border-color:var(--ink)}
+.btn.go{background:var(--ink);border-color:var(--ink);color:var(--inv)}.btn.bad{border-color:var(--delete);color:var(--delete)}.btn.bad.go{background:var(--delete);color:var(--inv)}
+.link{background:none;border:0;padding:0;min-height:44px;font-weight:500;text-decoration:underline;text-underline-offset:4px;text-align:start}
+.card{background:var(--card);border-radius:20px;margin-bottom:16px;position:relative}
+.conn{padding:22px 24px}.conn:hover{background:var(--hover)}
+.conn .name{background:none;border:0;padding:0;text-align:start;font-weight:600;font-size:22px;letter-spacing:-.02em}
+.conn .name::after{content:"";position:absolute;inset:0;border-radius:20px}
+.conn .row{display:flex;flex-wrap:wrap;gap:0 16px;justify-content:space-between;align-items:baseline}
+.reach{display:grid;grid-template-columns:84px minmax(0,1fr);gap:8px 14px;align-items:baseline;margin-top:16px}
+.none{margin-top:12px}
+.tiles{display:flex;flex-wrap:wrap;gap:8px}
+.tile{border-radius:10px;padding:5px 11px;background:var(--up);font-size:15px}.tile em{font-style:normal;color:var(--c);font-weight:500}
+svg.i{width:15px;height:15px;flex:none;vertical-align:-2px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.tag{display:inline-block;font-size:13px;font-weight:500;border-radius:7px;padding:1px 8px;background:var(--up);color:var(--c,var(--dim))}
+.apphead{display:flex;gap:14px;align-items:center;justify-content:space-between;padding:20px 24px}.apphead p{font-size:15px;margin-top:5px}
+.fn{border-top:1px solid var(--line)}.fhead{display:flex;align-items:center;gap:14px;padding-inline-end:24px}
+.t{flex:1;display:grid;grid-template-columns:minmax(0,1fr) auto 118px;gap:4px 18px;align-items:center;background:none;border:0;text-align:start;padding:14px 0 14px 24px;min-height:70px}
+.t:hover .more{color:var(--ink)}.t b{font-weight:500;font-size:17px}.t small{display:block;font-size:14px;color:var(--dim)}
+.more{font-size:14px;color:var(--dim);display:flex;gap:6px;align-items:center;justify-content:flex-end}.more .i{transition:transform .2s}.t[aria-expanded=true] .more .i{transform:rotate(180deg)}
+.pills{display:flex;flex-wrap:wrap;gap:5px}
+.pill{font-size:13px;font-weight:500;border-radius:7px;padding:2px 9px;border:1px solid var(--line);color:var(--dim);white-space:nowrap}
+.pill.y{background:var(--c);border-color:var(--c);color:var(--inv)}.pill.s{border-color:var(--c);color:var(--c)}
+.panel{margin:0 24px 20px;background:var(--bg);border-radius:14px;padding:4px 18px}
+.lv{padding:14px 0;border-top:1px solid var(--line)}.lv:first-child{border:0}
+.lv .lh{display:flex;gap:14px;align-items:center;justify-content:space-between;min-height:44px}.lv h3{color:var(--c)}.lv .lh p{font-size:14px;color:var(--dim)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.chip{border:1px solid var(--edge);background:none;border-radius:12px;min-height:44px;padding:6px 14px;font-size:15px;text-align:start;display:inline-flex;gap:8px;align-items:center;color:var(--dim)}
+button.chip:hover{color:var(--ink);border-color:var(--ink)}.chip[aria-pressed=true]{background:color-mix(in srgb,var(--c) 18%,var(--bg));border-color:var(--c);color:var(--ink)}
+.chip.k{border-style:dashed;border-color:var(--edge)}.chip.hit{outline:2px solid var(--ink);outline-offset:3px}
+.why{padding:12px 0 14px;font-size:14px;color:var(--dim);border-top:1px solid var(--line)}.why strong{color:var(--ink);font-weight:500}
+.lock{display:flex;gap:6px;align-items:center;font-size:14px;color:var(--dim);white-space:nowrap}
+.sw{--c:var(--read);flex:none;width:56px;height:44px;background:none;border:0;padding:0;display:grid;place-items:center}.lv .sw{--c:inherit}
+.sw i{display:block;width:48px;height:28px;border-radius:14px;background:var(--track);position:relative;transition:background .2s}
+.sw i::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:left .2s}
+.sw[aria-checked=true] i{background:var(--c)}.sw[aria-checked=true] i::after{left:23px;background:var(--inv)}
+.sw[aria-checked=mixed] i{background:linear-gradient(90deg,var(--c) 50%,var(--track) 50%)}.sw[aria-checked=mixed] i::after{left:13px}
+.sw.w{--c:var(--ink)}
+.isoff .t{opacity:.72}
+.bar{position:fixed;inset:auto 0 0;background:var(--ink);color:var(--inv);z-index:5}
+.bar .wrap{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding-block:12px}.bar p{flex:1 1 180px;font-weight:500}
+.bar .btn{border-color:var(--inv)}.bar .btn.go{background:var(--inv);color:var(--ink)}.bar :focus-visible{outline-color:var(--inv)}
+.filters{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}
+.field,.filters select{min-height:44px;border:1px solid var(--edge);border-radius:12px;background:var(--card);padding:0 12px;font-size:16px;max-width:100%}.field{width:100%;margin-top:6px}
+.seg{display:flex;background:var(--card);border-radius:22px;padding:3px}
+.seg button{border:0;background:none;min-height:40px;padding:0 15px;border-radius:20px;color:var(--dim)}.seg button[aria-pressed=true]{background:var(--ink);color:var(--inv);font-weight:500}
+.day{margin:26px 0 10px;font-size:18px}
+.log{list-style:none;margin:0;padding:4px 0}
+.log li{display:grid;grid-template-columns:84px 150px minmax(0,1fr) auto;gap:2px 14px;padding:12px 24px;border-top:1px solid var(--line);align-items:baseline}
+.log li:first-child{border:0}.log strong{font-weight:500}.log .tm{color:var(--dim)}
+.log .res{font-weight:500;font-size:14px;color:var(--dim)}.no .res{color:var(--delete)}.log small{font-size:14px;color:var(--dim);grid-column:3/-1}.log .link{min-height:32px;color:var(--ink)}
+dialog{border:0;border-radius:22px;padding:0;background:var(--card);color:var(--ink);width:min(540px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
+dialog::backdrop{background:#0009}
+.dlg{padding:26px;display:grid;gap:16px}.dlg ul,.dlg ol{margin:0;padding-inline-start:20px;display:grid;gap:7px}
+.dlg .foot{display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end}
+.pick{display:flex;gap:12px;border:1px solid var(--edge);border-radius:14px;padding:12px 14px;cursor:pointer}.pick input{width:20px;height:20px;margin-top:2px;flex:none;accent-color:var(--read)}
+.pick:has(:checked){border-color:var(--read)}.pick small{display:block;color:var(--dim);font-size:14px}
+.key{display:flex;gap:10px;align-items:center;background:var(--bg);border-radius:14px;padding:8px 8px 8px 14px}.key code{flex:1;overflow-wrap:anywhere}
+@media(max-width:800px){.t{grid-template-columns:minmax(0,1fr) auto}.t .pills{grid-row:2;grid-column:1/-1}}
+@media(max-width:720px){
+.conn{padding:18px}.reach{grid-template-columns:minmax(0,1fr);gap:6px}
+.log li{grid-template-columns:minmax(0,1fr) auto;padding-inline:18px}.log .who{order:1}.log .res{order:2}.log .what{order:3;grid-column:1/-1}.log small{grid-column:1/-1;order:4}.log .tm{grid-column:1/-1;order:5;font-size:14px}
+.apphead{padding:18px}.fhead{padding-inline-end:18px;gap:8px}.t{padding-inline-start:18px}.panel{margin-inline:10px;padding-inline:14px}
+.top b{flex-basis:100%;padding-top:4px}.top .wrap{gap:4px}.top nav{margin:0 auto 0 -10px;gap:0}.top nav a{padding:0 10px;font-size:15px}.dlg{padding:20px}.dlg .btn{flex:1}}
+@media(max-width:480px){.more span{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.cta{display:flex;flex-wrap:wrap;gap:10px;align-items:end}.cta label{flex:1 1 240px}.setup{padding:22px 24px;border:1px solid var(--edge)}.setup form{margin-top:14px}.setup p{margin-top:8px}
+.msg{color:var(--delete);font-weight:500}.msg:empty{display:none}.warn{color:var(--delete)}.back{display:inline-flex;align-items:center}.acts{flex:none!important;display:flex;flex-wrap:wrap;gap:10px}
+.dlg h3+ul{margin-top:8px}.mk{font-size:13px;color:var(--share);white-space:nowrap}.strong{color:var(--ink);font-weight:500}.pad{padding:16px 24px}.load{display:block;margin:20px auto}.wide{display:block!important}.key code{font-size:14px}
+.reach strong{font-weight:500}.pks{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;margin-top:28px;font-size:15px}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap"><b>Agent access</b><nav aria-label="Pages" id="nav"></nav><div class="look" role="group" aria-label="Theme">
+<button id="look-auto" data-look="auto" title="Match this device" aria-label="Match this device"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="8" rx="1.5"/><path d="M6 13.5h4"/></svg></button>
+<button id="look-light" data-look="light" title="Light" aria-label="Light"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.5v1.3M8 13.2v1.3M1.5 8h1.3M13.2 8h1.3M3.4 3.4l.9.9M11.7 11.7l.9.9M3.4 12.6l.9-.9M11.7 4.3l.9-.9"/></svg></button>
+<button id="look-dark" data-look="dark" title="Dark" aria-label="Dark"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.6A5.8 5.8 0 0 1 6.4 2.5a5.8 5.8 0 1 0 7.1 7.1z"/></svg></button></div></div></header>
+<main class="wrap" id="main"><p class="dim">Loading</p></main>
+<div id="bar"></div>
+<dialog id="dlg" aria-label="Details"></dialog>
+<script nonce="__NONCE__">
+"use strict";
+// Everything shown comes from /api/state and /api/activity. The server checks every change again:
+// nothing this script decides can allow more than permissions.ts, or skip the passkey.
+const $ = (id) => document.getElementById(id);
+const esc = (text) => String(text).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+const svg = (path) => '<svg class="i" viewBox="0 0 16 16" aria-hidden="true">' + path + "</svg>";
+const icon = {
+	lock: svg('<rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>'),
+	tick: svg('<path d="m3 8.5 3.2 3L13 4.5"/>'),
+	down: svg('<path d="m3 6 5 5 5-5"/>'),
+	warn: svg('<path d="M8 2 1.5 13.5h13zM8 6.5v3M8 11.6v.1"/>'),
+};
+const LEVEL = {
+	read: ["Read", "Look, change nothing"],
+	write: ["Write", "Add or change"],
+	delete: ["Delete", "Remove for good", true],
+	share: ["Share", "Reach other people, or make a public link", true],
+	admin: ["Manage", "Account, team, settings and plan", true],
+};
+const MARK = { OTHERS: "other people", PRIVATE: "private details", CODE: "code", EMAILS: "sends email", PUBLIC: "public link", MONEY: "money", KEYS: "keys", PERMANENT: "can't be undone" };
+/** Reading these is picked one by one. The main switch leaves them alone. */
+const SENSITIVE = ["OTHERS", "PRIVATE", "CODE", "KEYS"];
+const MIN = 6e4, DAY = 864e5;
+
+let data = null; // what the server last said
+let all = {}; // every action by id, with its app and area
+let areas = {}; // every area by "app/area"
+const ui = { view: "connections", drafts: {}, open: {}, hit: "", who: "", kind: "all", log: [], more: false };
+
+// ---- Talking to the server ----
+
+async function api(path, body) {
+	const answer = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+		.catch(() => { throw new Error("The page couldn't reach the proxy. Your sign-in may have ended, so load the page again."); });
+	if (answer.redirected || !(answer.headers.get("Content-Type") || "").includes("json")) throw new Error("Your sign-in has ended. Load the page again.");
+	const value = await answer.json();
+	if (!answer.ok) throw new Error(value.message || "Something went wrong.");
+	return value;
+}
+async function load() {
+	data = await api("/api/state");
+	all = {};
+	areas = {};
+	for (const app of data.catalog) for (const area of app.areas) {
+		areas[app.id + "/" + area.id] = { ...area, app: app.id, key: app.id + "/" + area.id, levels: Object.keys(LEVEL).filter((l) => area.actions.some((a) => a.level === l)) };
+		for (const action of area.actions) all[action.id] = { ...action, app: app.id, area: app.id + "/" + area.id };
+	}
+}
+async function loadLog(more) {
+	const last = more && ui.log.length ? ui.log[ui.log.length - 1].id : "";
+	const query = new URLSearchParams({ connection: ui.who, kind: ui.kind === "all" ? "" : ui.kind, before: last });
+	if (!ui.who) query.delete("connection");
+	const page = await api("/api/activity?" + query);
+	ui.log = more ? [...ui.log, ...page] : page;
+	ui.more = page.length === 100;
+}
+
+const toB64 = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+const fromB64 = (text) => Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
+
+/** Asks the server for a change. When it needs the passkey, the answer is good for this exact change only. */
+async function change(wanted) {
+	const plan = await api("/api/prepare", { change: wanted });
+	let proof = null;
+	if (plan.passkey) {
+		const given = await navigator.credentials.get({ publicKey: {
+			challenge: fromB64(plan.challenge), rpId: location.hostname, userVerification: "required",
+			allowCredentials: plan.allow.map((id) => ({ type: "public-key", id: fromB64(id) })),
+		} }).catch(() => { throw new Error("Your passkey wasn't used, so nothing changed."); });
+		proof = {
+			challenge: plan.challenge, id: toB64(given.rawId), clientData: toB64(given.response.clientDataJSON),
+			authenticatorData: toB64(given.response.authenticatorData), signature: toB64(given.response.signature),
+		};
+	}
+	return api("/api/change", { change: wanted, proof });
+}
+async function addPasskey(code) {
+	const { challenge, known } = await api("/api/passkey/start", { code });
+	const made = await navigator.credentials.create({ publicKey: {
+		challenge: fromB64(challenge), rp: { id: location.hostname, name: "Agent access" },
+		user: { id: crypto.getRandomValues(new Uint8Array(16)), name: "Owner", displayName: "Owner" },
+		pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+		authenticatorSelection: { userVerification: "required", residentKey: "preferred" },
+		excludeCredentials: known.map((id) => ({ type: "public-key", id: fromB64(id) })), attestation: "none",
+	} }).catch(() => { throw new Error("No passkey was made."); });
+	const r = made.response;
+	await api("/api/passkey/finish", { code, challenge, made: {
+		id: toB64(made.rawId), publicKey: toB64(r.getPublicKey()), alg: r.getPublicKeyAlgorithm(), clientData: toB64(r.clientDataJSON), authenticatorData: toB64(r.getAuthenticatorData()),
+	} });
+}
+
+// ---- What is on ----
+
+const connection = (id) => data.connections.find((c) => c.id === id);
+const isLive = (c) => !c.revoked && (!c.ends || c.ends > Date.now());
+const now = (c) => ui.drafts[c.id] || c;
+const inArea = (area, level) => area.actions.filter((a) => !level || a.level === level);
+const works = (s, a) => a.allowed && s.actions.includes(a.id);
+const sensitive = (a) => a.marks.some((m) => SENSITIVE.includes(m));
+/** What a level's own switch turns on: all of it, but for reading only what isn't sensitive, unless everything is. */
+function target(area, level) {
+	const allowed = inArea(area, level).filter((a) => a.allowed);
+	const plain = allowed.filter((a) => !sensitive(a));
+	return level === "read" && plain.length ? plain : allowed;
+}
+function stateOf(s, area, level) {
+	const allowed = inArea(area, level).filter((a) => a.allowed);
+	if (!allowed.length) return "lock";
+	if (!allowed.some((a) => works(s, a))) return "false";
+	return target(area, level).every((a) => works(s, a)) ? "true" : "mixed";
+}
+const reached = (s, area) => area.levels.filter((l) => inArea(area, l).some((a) => works(s, a)));
+
+function edit(id, area, ids, up) {
+	const c = connection(id);
+	const d = ui.drafts[id] || (ui.drafts[id] = { version: c.version, apps: [...c.apps], actions: [...c.actions] });
+	d.actions = up ? [...new Set([...d.actions, ...ids])] : d.actions.filter((a) => !ids.includes(a));
+	{
+		// Reading is the base: going further switches it on, and without it nothing further stays on.
+		const reads = inArea(area, "read").filter((a) => a.allowed).map((a) => a.id);
+		const reading = () => reads.some((a) => d.actions.includes(a));
+		if (up && !reading()) d.actions.push(...target(area, "read").map((a) => a.id));
+		if (!up && reads.length && !reading()) d.actions = d.actions.filter((a) => all[a].area !== area.key);
+		// Switching on an action in an app that is off wakes the app, unless that would bring back other areas too.
+		if (up && !d.apps.includes(area.app) && !d.actions.some((a) => all[a].app === area.app && all[a].area !== area.key)) d.apps.push(area.app);
+	}
+	if (!count(c)) delete ui.drafts[id];
+}
+function differences(c) {
+	const d = ui.drafts[c.id];
+	if (!d) return { on: [], off: [], appsOn: [], appsOff: [] };
+	const more = (a, b) => a.filter((x) => !b.includes(x));
+	return { on: more(d.actions, c.actions), off: more(c.actions, d.actions), appsOn: more(d.apps, c.apps), appsOff: more(c.apps, d.apps) };
+}
+const count = (c) => Object.values(differences(c)).flat().length;
+
+// ---- Drawing ----
+
+const ago = (t) => {
+	const m = Math.round((Date.now() - t) / MIN), days = Math.round(m / 1440);
+	return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : days + (days === 1 ? " day ago" : " days ago");
+};
+const date = (t) => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+const how = (c) => (c.kind === "signin" ? "Signs in with your GitHub" : "Uses a key" + (c.ends ? ", which " + (c.ends > Date.now() ? "ends " : "ended ") + date(c.ends) : ""));
+const appTitle = (id) => data.catalog.find((a) => a.id === id)?.title || id;
+const button = (role, state, act, label, id, cls) => `<button class="sw ${cls || ""}" id="${esc(id)}" role="${role}" aria-checked="${state}" aria-label="${esc(label)}" data-do="${esc(act)}"><i></i></button>`;
+const marks = (a) => (a.marks.length ? ` <span class="mk">${esc(a.marks.map((m) => MARK[m] || m).join(", "))}</span>` : "");
+
+function reach(c) {
+	const rows = c.apps.filter((app) => data.catalog.some((a) => a.id === app && a.ready)).map((app) => {
+		const tiles = Object.values(areas).filter((r) => r.app === app).map((r) => [r, reached(c, r)]).filter(([, l]) => l.length);
+		return tiles.length ? `<strong>${esc(appTitle(app))}</strong><div class="tiles">${tiles.map(([r, l]) => `<span class="tile">${esc(r.title)} ${l.map((x) => `<em class="${x}">${LEVEL[x][0].toLowerCase()}</em>`).join(", ")}</span>`).join("")}</div>` : "";
+	}).join("");
+	return rows ? `<div class="reach">${rows}</div>` : '<p class="dim none">Nothing is switched on yet.</p>';
+}
+
+const VIEW = {
+	connections() {
+		const live = data.connections.filter(isLive), gone = data.connections.filter((c) => !isLive(c));
+		return `<div class="head"><div><h1>Connections</h1><p class="dim">Each agent and what it can reach right now. Anything not listed is off.</p></div><button class="btn go" id="add" data-do="add">Add a connection</button></div>` +
+			(data.passkeys.length ? "" : `<section class="card setup"><h2>Add your passkey first</h2><p class="dim">Switching anything on, or adding a connection, asks for it. Enter the setup code you put in Cloudflare as PANEL_SETUP_CODE. It works once.</p>${codeForm()}</section>`) +
+			live.map((c) => `<section class="card conn"><div class="row"><button class="name" id="${esc("o-" + c.id)}" data-do="see|${esc(c.id)}">${esc(c.name)}</button><span class="dim">${c.used ? "Used " + ago(c.used) : "Not used since this page began"}</span></div>
+			<p class="dim">${how(c)}${ui.drafts[c.id] ? ' · <span class="strong">changes not saved</span>' : ""}</p>${reach(c)}</section>`).join("") +
+			(live.length ? "" : '<p class="card pad dim">No agent can connect right now.</p>') +
+			(gone.length ? `<h2 class="day">No longer connected</h2><div class="card"><ul class="log">${gone.map((c) => `<li class="wide"><strong>${esc(c.name)}</strong> <span class="dim">${c.revoked ? "revoked " + date(c.revoked) : "its key ended " + date(c.ends)}. Its activity is kept.</span></li>`).join("")}</ul></div>` : "") +
+			(data.passkeys.length ? `<div class="pks dim"><span>${data.passkeys.length === 1 ? "1 passkey" : data.passkeys.length + " passkeys"}</span><button class="link" id="pk" data-do="passkeys">Manage passkeys</button></div>` : "");
+	},
+	one(c) {
+		const s = now(c);
+		return `<a class="link back" href="#connections">All connections</a>
+		<div class="head"><div><h1>${esc(c.name)}</h1><p class="dim">${how(c)}. Added ${date(c.created)}.${c.used ? " Used " + ago(c.used) + "." : ""}</p></div>
+		<div class="acts"><button class="btn" id="hist" data-do="hist|${esc(c.id)}">See its activity</button><button class="btn bad" id="rev" data-do="revoke|${esc(c.id)}">Revoke</button></div></div>` +
+		data.catalog.map((app) => {
+			const on = s.apps.includes(app.id), mine = Object.values(areas).filter((r) => r.app === app.id);
+			const kept = !on && mine.some((r) => reached(s, r).length);
+			return `<section class="card ${on ? "" : "isoff"}"><div class="apphead"><div><h2>${esc(app.title)}</h2><p class="dim">${!app.ready ? "Its key isn't in Cloudflare yet, so nothing here works." : on ? "On for this connection." : kept ? "Off. What's chosen below comes back when you switch it on." : "Off. Switch on anything below and it turns on too."}</p></div>${button("switch", on, "app|" + c.id + "|" + app.id, app.title + " for " + c.name, "app-" + app.id, "w")}</div>` +
+			mine.map((r) => areaRow(c, s, r)).join("") + "</section>";
+		}).join("");
+	},
+	activity() {
+		const words = { ok: "Done", failed: "Failed", change: "Your change" };
+		const why = { off: "Not switched on for this connection.", code: "Off in your code, so no connection can do it.", app: "The whole app is off for this connection.", gone: "It was revoked, or its key has ended.", failed: "It was allowed, but it didn't work." };
+		let day = "", out = "";
+		for (const e of ui.log) {
+			const at = new Date(e.at), d = at.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+			if (d !== day) { out += (day ? "</ul></div>" : "") + `<h2 class="day">${esc(d)}</h2><div class="card"><ul class="log">`; day = d; }
+			const a = all[e.action], c = e.connection && connection(e.connection), no = !words[e.outcome];
+			const what = e.outcome === "change" ? story(JSON.parse(e.detail || "{}")) : e.outcome === "gone" ? "Tried to connect" : a ? areas[a.area].title + ": " + a.title : e.action;
+			const see = no && a && c && isLive(c) ? ` <button class="link" id="s-${e.id}" data-do="jump|${esc(c.id)}|${esc(a.id)}">See this switch</button>` : "";
+			out += `<li class="${no ? "no" : ""}"><span class="tm">${at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</span><strong class="who">${esc(c ? c.name : "This page")}</strong><span class="what">${esc(what)}</span><span class="res">${words[e.outcome] || "Refused"}</span>${why[e.outcome] ? `<small>${why[e.outcome]}${see}</small>` : ""}</li>`;
+		}
+		return `<div class="head"><div><h1>Activity</h1><p class="dim">Which connection used what, and when. It keeps the action and the result for 90 days, never what was read or written.</p></div></div>
+		<div class="filters"><select id="who" aria-label="Connection"><option value="">All connections</option>${data.connections.map((c) => `<option value="${esc(c.id)}" ${ui.who === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
+		<div class="seg" role="group" aria-label="Show">${[["all", "Everything"], ["refused", "Refused"], ["changes", "Your changes"]].map(([k, t]) => `<button id="k-${k}" aria-pressed="${ui.kind === k}" data-do="kind|${k}">${t}</button>`).join("")}</div></div>` +
+		(out ? out + "</ul></div>" : '<p class="card pad dim">Nothing here yet.</p>') + (ui.more ? '<button class="btn load" id="more" data-do="more">Show older</button>' : "");
+	},
+};
+function areaRow(c, s, r) {
+	const open = !!ui.open[c.id + r.key], main = r.levels.includes("read") ? stateOf(s, r, "read") : "lock";
+	const id = r.key.replace("/", "-"), locked = r.actions.some((a) => !a.allowed), at = c.id + "|" + r.key;
+	const on = r.actions.filter((a) => works(s, a)).length, can = r.actions.filter((a) => a.allowed).length;
+	return `<div class="fn"><div class="fhead"><button class="t" id="t-${esc(id)}" aria-expanded="${open}" data-do="open|${esc(at)}"><span><b>${esc(r.title)}</b><small>${can ? on + " of " + can + " on" : "Off in your code"}${can && can < r.actions.length ? ", " + (r.actions.length - can) + " locked" : ""}</small></span>
+	<span class="pills">${r.levels.map((l) => { const q = stateOf(s, r, l); return `<span class="pill ${l} ${q === "true" ? "y" : q === "mixed" ? "s" : ""}">${q === "lock" ? icon.lock + " " : ""}${LEVEL[l][0]}${q === "mixed" ? ", part" : ""}</span>`; }).join("")}</span><span class="more"><span>${r.levels.length > 1 ? "More access" : "Details"}</span>${icon.down}</span></button>
+	${main === "lock" ? `<span class="sw" title="Locked in the code">${icon.lock}</span>` : button(main === "mixed" ? "checkbox" : "switch", main, "area|" + at, r.title + ", read", "f-" + id)}</div>` +
+	(open ? `<div class="panel">${r.levels.map((l) => {
+		const q = stateOf(s, r, l), [name, about, risky] = LEVEL[l];
+		return `<div class="lv ${l}"><div class="lh"><div><h3>${risky ? icon.warn + " " : ""}${name}</h3><p>${about}</p></div>${q === "lock" ? `<span class="lock">${icon.lock} Locked</span>` : l === "read" ? "" : button(q === "mixed" ? "checkbox" : "switch", q, "level|" + at + "|" + l, name + " for " + r.title, "l-" + id + "-" + l)}</div>
+		<div class="chips">${inArea(r, l).map((a) => { const hit = ui.hit === a.id ? "hit" : ""; return a.allowed
+			? `<button class="chip ${hit}" id="${esc("a-" + a.id)}" aria-pressed="${works(s, a)}" data-do="act|${esc(c.id)}|${esc(a.id)}">${works(s, a) ? icon.tick : ""}<span>${esc(a.title)}${marks(a)}</span></button>`
+			: `<span class="chip k ${hit}">${icon.lock}<span>${esc(a.title)}${marks(a)}</span></span>`; }).join("")}</div></div>`;
+	}).join("")}${locked ? '<p class="why"><strong>Locked means off in your code, for every connection.</strong> This page can\'t unlock it. Set the action to true in permissions.ts and approve the deployment on GitHub. It then shows up here, switched off.</p>' : ""}</div>` : "") + "</div>";
+}
+/** One line per change in the activity. */
+function story(d) {
+	const names = (ids) => ids.map((id) => all[id]?.title || id).join(", ");
+	if (d.did !== "access") return { added: "Added", revoked: "Revoked", "signed in again": "Signed in again", "passkey added": "Passkey added", "passkey removed": "Passkey removed" }[d.did] || "Changed";
+	return [d.appsOn?.length && "Turned on " + d.appsOn.map(appTitle).join(", "), d.on?.length && "Turned on: " + names(d.on), d.appsOff?.length && "Turned off " + d.appsOff.map(appTitle).join(", "), d.off?.length && "Turned off: " + names(d.off)].filter(Boolean).join(". ");
+}
+
+function draw() {
+	if (!data) return;
+	const focus = document.activeElement?.id;
+	const one = ui.view.startsWith("c-") ? connection(ui.view.slice(2)) : null;
+	if (ui.view.startsWith("c-") && (!one || !isLive(one))) ui.view = "connections";
+	$("nav").innerHTML = [["connections", "Connections"], ["activity", "Activity"]].map(([k, t]) => `<a href="#${k}" id="n-${k}" ${ui.view === k || (k === "connections" && ui.view.startsWith("c-")) ? 'aria-current="page"' : ""}>${t}</a>`).join("");
+	$("main").innerHTML = ui.view.startsWith("c-") ? VIEW.one(one) : VIEW[ui.view]();
+	const n = ui.view.startsWith("c-") ? count(one) : 0;
+	$("bar").innerHTML = n ? `<div class="bar" role="status"><div class="wrap"><p>${n} ${n === 1 ? "change" : "changes"} not saved</p><button class="btn" id="undo" data-do="undo|${esc(one.id)}">Undo all</button><button class="btn go" id="save" data-do="review|${esc(one.id)}">Review and save</button></div></div>` : "";
+	if (focus) $(focus)?.focus({ preventScroll: true });
+}
+const codeForm = () => `<form class="cta" data-form="passkey"><label>Setup code<input class="field" type="password" id="code" autocomplete="off" required></label><button class="btn go">Add passkey</button></form><p class="msg" id="codemsg" role="alert"></p>`;
+
+// ---- Doing ----
+
+const go = (view) => { if (location.hash !== "#" + view) location.hash = view; else route(); };
+async function route() {
+	const h = location.hash.slice(1), view = h === "activity" ? h : h.startsWith("c-") && connection(h.slice(2)) ? h : "connections";
+	if (view !== ui.view) { if (!ui.keep) ui.hit = ""; scrollTo(0, 0); }
+	ui.keep = false;
+	ui.view = view;
+	draw();
+	try {
+		if (view === "activity") await loadLog(); else await load();
+		draw();
+	} catch (error) { fail(error); }
+	if (ui.hit) document.querySelector(".chip.hit")?.scrollIntoView({ block: "center" });
+}
+const show = (html) => { $("dlg").innerHTML = `<div class="dlg">${html}</div>`; if (!$("dlg").open) $("dlg").showModal(); };
+const shut = () => $("dlg").close();
+const fail = (error) => show(`<h2>That didn't work</h2><p>${esc(error.message)}</p><div class="foot"><button class="btn go" data-do="reload">Load the page again</button><button class="btn" data-do="shut">Close</button></div>`);
+/** Runs one change from a dialog, with its buttons off meanwhile, and says there what went wrong. */
+async function run(work) {
+	const buttons = [...$("dlg").querySelectorAll("button")];
+	buttons.forEach((b) => (b.disabled = true));
+	try { await work(); } catch (error) {
+		buttons.forEach((b) => (b.disabled = false));
+		const m = $("dlg").querySelector(".msg");
+		if (m) m.textContent = error.message; else fail(error);
+	}
+}
+const MSG = '<p class="msg" role="alert"></p>';
+
+const DO = {
+	shut, reload: () => location.reload(),
+	see: (id) => go("c-" + id),
+	open: (id, key) => { ui.open[id + key] = !ui.open[id + key]; },
+	app: (id, app) => { const c = connection(id); const d = ui.drafts[id] || (ui.drafts[id] = { version: c.version, apps: [...c.apps], actions: [...c.actions] }); d.apps = d.apps.includes(app) ? d.apps.filter((a) => a !== app) : [...d.apps, app]; if (!count(c)) delete ui.drafts[id]; },
+	area: (id, key) => { const r = areas[key], on = stateOf(now(connection(id)), r, "read") === "true"; edit(id, r, (on ? r.actions : target(r, "read")).map((a) => a.id), !on); },
+	level: (id, key, l) => { const r = areas[key], on = stateOf(now(connection(id)), r, l) === "true"; edit(id, r, target(r, l).map((a) => a.id), !on); },
+	act: (id, a) => edit(id, areas[all[a].area], [a], !now(connection(id)).actions.includes(a)),
+	undo: (id) => { delete ui.drafts[id]; },
+	review: (id) => {
+		const c = connection(id), d = differences(c), up = d.on.length + d.appsOn.length > 0;
+		const lines = (apps, ids) => {
+			const groups = new Map();
+			for (const a of ids) { const k = all[a].area + "|" + all[a].level; groups.set(k, [...(groups.get(k) || []), all[a]]); }
+			return apps.map((a) => `<li>${esc(appTitle(a))}, the whole app</li>`).join("") + [...groups.values()].map((list) => `<li>${esc(appTitle(list[0].app))}, ${esc(areas[list[0].area].title)} <span class="tag ${list[0].level}">${LEVEL[list[0].level][0]}</span> <span class="dim">${list.map((a) => esc(a.title) + marks(a)).join(", ")}</span></li>`).join("");
+		};
+		const on = lines(d.appsOn, d.on), off = lines(d.appsOff, d.off), risky = d.on.filter((a) => LEVEL[all[a].level][2]).length;
+		show(`<h2>Save changes to ${esc(c.name)}?</h2>${on ? `<div><h3>Turning on</h3><ul>${on}</ul></div>` : ""}${off ? `<div><h3>Turning off</h3><ul>${off}</ul></div>` : ""}
+		${risky ? `<p class="warn">${risky === 1 ? "One of these" : risky + " of these"} can delete things, reach other people or change your account.</p>` : ""}
+		<p class="dim">${up ? "Turning things on needs your passkey." : "This gives no extra access, so no passkey is needed."} It counts from the agent's next request.</p>${MSG}
+		<div class="foot"><button class="btn" data-do="shut">Go back</button><button class="btn go ${risky ? "bad" : ""}" data-do="save|${esc(id)}">${up ? "Confirm with passkey" : "Save"}</button></div>`);
+	},
+	save: (id) => run(async () => {
+		const d = ui.drafts[id];
+		await change({ type: "access", id, version: d.version, apps: d.apps, actions: d.actions });
+		delete ui.drafts[id];
+		await load();
+		shut();
+	}),
+	add: () => show(`<h2>Add a connection</h2><p>It starts with nothing switched on.</p>
+		<label class="pick"><input type="radio" name="how" id="h-key" checked><span>An agent with a key<small>Coding agents, scripts and anything you run yourself</small></span></label>
+		<label class="pick"><input type="radio" name="how" id="h-sign"><span>Claude<small>Signs in with your GitHub, no key to copy</small></span></label>
+		<div id="keypart"><label>Name<input class="field" id="nm" maxlength="40" value="New agent" autocomplete="off"></label>
+		<label>Key ends after<select class="field" id="ends"><option value="30">30 days</option><option value="90" selected>90 days</option><option value="365">1 year</option><option value="0">Never</option></select></label></div>${MSG}
+		<div class="foot"><button class="btn" data-do="shut">Cancel</button><button class="btn go" data-do="add2">Continue</button></div>`),
+	add2: () => {
+		if ($("h-sign").checked) return show(`<h2>Connect Claude</h2><p>You start this one from Claude:</p><ol><li>In Claude, add a custom connector with your proxy's address, ending in /mcp.</li><li>Sign in with your GitHub when it asks.</li><li>Choose "A new connection" and give it a name.</li></ol><p>It then shows up here with nothing switched on.</p><div class="foot"><button class="btn go" data-do="shut">Done</button></div>`);
+		return run(async () => {
+			const { id, key } = await change({ type: "add", name: $("nm").value, days: Number($("ends").value) });
+			show(`<h2>Copy the key now</h2><p>It's shown only this once. Paste it into the agent's own settings, as a bearer token for your proxy's address ending in /mcp.</p><div class="key"><code id="newkey">${esc(key)}</code><button class="btn" data-do="copy">Copy</button></div><div class="foot"><button class="btn go" data-do="made|${esc(id)}">Choose what it can do</button></div>`);
+			await load();
+		});
+	},
+	made: (id) => { $("dlg").innerHTML = ""; shut(); go("c-" + id); },
+	copy: () => navigator.clipboard.writeText($("newkey").textContent).then(() => { document.querySelector("[data-do=copy]").textContent = "Copied"; }, () => {}),
+	revoke: (id) => { const c = connection(id); show(`<h2>Revoke ${esc(c.name)}?</h2><p>It loses all access at once${c.kind === "key" ? ", and its key stops working" : ", and Claude is signed out of the proxy"}. This can't be undone. To use it again, add a new connection.</p><p class="dim">Its activity is kept. Nothing changes in your apps.</p>${MSG}<div class="foot"><button class="btn" data-do="shut">Keep it</button><button class="btn bad go" data-do="revoke2|${esc(id)}">Revoke</button></div>`); },
+	revoke2: (id) => run(async () => { await change({ type: "revoke", id }); delete ui.drafts[id]; await load(); shut(); go("connections"); }),
+	passkeys: () => show(`<h2>Passkeys</h2><ul>${data.passkeys.map((p) => `<li>Added ${date(p.created)}${data.passkeys.length > 1 ? ` <button class="link" data-do="unpass|${esc(p.id)}">Remove</button>` : ""}</li>`).join("")}</ul><p class="dim">To add another, or if you lost yours, put a new PANEL_SETUP_CODE in Cloudflare and enter it here.</p>${codeForm()}${MSG}<div class="foot"><button class="btn" data-do="shut">Close</button></div>`),
+	unpass: (id) => run(async () => { await change({ type: "remove-passkey", id }); await load(); DO.passkeys(); }),
+	hist: (id) => { ui.who = id; ui.kind = "all"; go("activity"); },
+	kind: async (k) => { ui.kind = k; await loadLog(); },
+	more: () => loadLog(true),
+	jump: (id, a) => { ui.open[id + all[a].area] = true; ui.hit = a; ui.keep = true; go("c-" + id); },
+};
+document.addEventListener("click", async (e) => {
+	const b = e.target.closest("[data-do]");
+	if (!b) return;
+	const [name, ...rest] = b.dataset.do.split("|");
+	try { await DO[name](...rest); } catch (error) { fail(error); }
+	draw();
+});
+document.addEventListener("change", async (e) => {
+	if (e.target.name === "how") $("keypart").hidden = $("h-sign").checked;
+	if (e.target.id === "who") { ui.who = e.target.value; await loadLog().catch(fail); draw(); }
+});
+document.addEventListener("submit", async (e) => {
+	e.preventDefault();
+	const form = e.target, code = form.querySelector("#code"), button = form.querySelector("button"), message = form.parentElement.querySelector("#codemsg");
+	button.disabled = true;
+	try { await addPasskey(code.value); await load(); if ($("dlg").open) shut(); draw(); } catch (error) { message.textContent = error.message; button.disabled = false; }
+});
+addEventListener("hashchange", route);
+addEventListener("beforeunload", (e) => { if (Object.keys(ui.drafts).length) e.preventDefault(); });
+// Closing the dialog forgets a key it was showing.
+$("dlg").addEventListener("close", () => { $("dlg").innerHTML = ""; });
+
+// Follows the device until the owner picks a theme, and remembers that on this device.
+const look = (v) => {
+	if (v === "auto") delete document.documentElement.dataset.look; else document.documentElement.dataset.look = v;
+	document.querySelectorAll(".look button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.look === v));
+};
+let saved = "auto";
+try { saved = localStorage.getItem("look") || "auto"; } catch {}
+look(["light", "dark"].includes(saved) ? saved : "auto");
+document.querySelector(".look").addEventListener("click", (e) => {
+	const b = e.target.closest("button");
+	if (!b) return;
+	look(b.dataset.look);
+	try { localStorage.setItem("look", b.dataset.look); } catch {}
+});
+
+load().then(route, fail);
+</script>
+</body>
+</html>

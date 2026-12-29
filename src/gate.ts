@@ -1,11 +1,11 @@
 /** The gate. Every request from an agent goes through runOperation, which checks permission before anything else. */
 import { type Permissions, PERMISSIONS } from "../permissions";
-import { type AppModule, type Caller, type Env, type Route, SafeError } from "./types";
+import { type Access, type AppModule, type Caller, type Env, type Route, SafeError } from "./types";
 
 const TIMEOUT_MS = 15_000;
 
 /** Refuses unless permissions.ts says exactly true, under the operation's own area and level. */
-export function isAllowed(app: AppModule, name: string, permissions: Permissions = PERMISSIONS): boolean {
+export function inCode(app: AppModule, name: string, permissions: Permissions = PERMISSIONS): boolean {
 	if (!Object.hasOwn(app.operations, name) || !Object.hasOwn(permissions, app.id)) return false;
 	const own = permissions[app.id]!;
 	const { area, level } = app.operations[name]!;
@@ -15,14 +15,24 @@ export function isAllowed(app: AppModule, name: string, permissions: Permissions
 	return Object.hasOwn(switches, name) && switches[name] === true;
 }
 
+/** Why a connection can't use an operation: "code" is permissions.ts, the others are the owner's page. null means it can. */
+export type Reason = "code" | "app" | "off";
+export function whyNot(app: AppModule, name: string, access: Access, permissions: Permissions = PERMISSIONS): Reason | null {
+	if (!inCode(app, name, permissions)) return "code";
+	if (!access.apps.has(app.id)) return "app";
+	if (!access.actions.has(`${app.id}/${name}`)) return "off";
+	return null;
+}
+
 export async function runOperation(
 	app: AppModule,
 	name: string,
 	args: unknown,
 	env: Env,
+	access: Access,
 	permissions: Permissions = PERMISSIONS,
 ): Promise<unknown> {
-	if (!isAllowed(app, name, permissions)) {
+	if (whyNot(app, name, access, permissions) !== null) {
 		throw new Refused(`Refused: "${name}" is not allowed for ${app.title}. Only the owner can allow it.`);
 	}
 	const operation = app.operations[name]!;

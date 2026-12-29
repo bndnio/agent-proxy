@@ -1,6 +1,6 @@
 # agent-proxy
 
-A small service that sits between agents, such as Claude, and the apps you use. An agent can do only what **[`permissions.ts`](permissions.ts)** allows, sees only those actions, and never sees an app's key.
+A small service that sits between agents, such as Claude, and the apps you use. **[`permissions.ts`](permissions.ts)** is the outer limit for every agent. A private page of your own divides that up: which agents may connect, and what each one may do. An agent sees only its own actions, and never an app's key.
 
 Each app is its own module. The first two are [solidtime](https://www.solidtime.io) and GitHub. solidtime's own keys can't be limited: every key can do everything your account can, including deleting.
 
@@ -31,13 +31,37 @@ solidtime's switches cover everything its key can do, except:
 
 GitHub's switches cover what a read-only token can show about a repository: branches, files, everyone's commits and who works on it. Downloads of whole repositories, Git's raw objects and GitHub's statistics have no switch.
 
+## Your page
+
+The page has an address of its own, and only you can open it. It shows each connection, what it can reach, and what it used or was refused.
+
+- **It can't go past `permissions.ts`.** Anything off in the code shows as locked. When you allow an action in the code later, it starts off for every connection. When you stop allowing one, every connection forgets it.
+- **A new connection starts with nothing.** Claude, connected before the page existed, keeps what it could do then.
+- **Turning something on, or adding a connection, needs your passkey.** The passkey answers for that exact change, once. Taking access away, or revoking, needs no passkey.
+- **A change counts from the agent's next request.**
+- **Reading is the base.** On the page, switching on a further level switches reading on too. Reading that shows code, private details, keys or other people is never part of the main switch: you pick it yourself.
+- **Activity** keeps the action and how it ended for 90 days, never what was read or written.
+
+### How agents are told apart
+
+- **Claude** signs in with your GitHub. You then choose which connection it is, and that is stored inside the sign-in.
+- **Any other agent** sends a key you made on the page, as `Authorization: Bearer ap_...`, to ADDRESS followed by `/mcp`. The page shows a key once. Only its fingerprint is kept.
+
+### Why an agent can't open or use your page
+
+- Your page and the agents' address never answer for each other. The agents' address has no way to change settings, and an agent's key or sign-in means nothing on your page.
+- Cloudflare Access asks who you are before a request arrives, and the page checks Access's signed note again itself. If Access is off or a setting is missing, the page stays closed.
+- If an agent drives a browser where you are signed in, it could look at the page and take access away. It can't give any, because that needs your touch on the passkey.
+
+It doesn't stop someone who can change the Worker or its secrets in Cloudflare.
+
 ## How a change goes live
 
 1. Someone changes a file, and the change lands on the main branch.
 2. GitHub runs the checks and writes a summary. A permissions change is at the top, as a table of what is allowed now and after. New switches that are off are folded in below it.
 3. **You approve it**, on the web or in the GitHub app on your phone. Nothing reaches Cloudflare before that.
 
-To change a limit, edit `permissions.ts` on GitHub, then approve.
+To change a limit for everyone, edit `permissions.ts` on GitHub, then approve. To change what one agent may do, use your page.
 
 ### Why an agent can't skip your approval
 
@@ -69,22 +93,36 @@ Do these in order. Step 1 comes first because without it nothing waits for you.
    - `CLOUDFLARE_ACCOUNT_ID`
 3. **First deployment.** In Actions, open the waiting run, read it and approve. It creates the Worker, which has no address yet.
 4. **The address.** In Cloudflare: Workers & Pages > agent-proxy > Settings > Domains & Routes > Add > Custom Domain. The domain must already be in this Cloudflare account. It is called ADDRESS below, starting with `https://`. Deployments leave it as it is.
-5. **A smaller token.** Make a new token with the role Editor on the agent-proxy Worker only, put it in `CLOUDFLARE_API_TOKEN` in place of the first one, and delete the first one. It can update this Worker and nothing else in the account. The first token had to be wider, because creating a Worker needs more.
-6. **Your sign-in.** On GitHub: your profile picture > Settings > Developer settings > OAuth Apps > New. Homepage URL is ADDRESS, callback URL is ADDRESS followed by `/callback`. Generate a client secret.
-7. **The solidtime key.** In solidtime: Profile Settings > Create API Token.
-8. **The GitHub token**, to read your commits. This is separate from the sign-in in step 6. On GitHub: your profile picture > Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate new token.
+5. **Your sign-in.** On GitHub: your profile picture > Settings > Developer settings > OAuth Apps > New. Homepage URL is ADDRESS, callback URL is ADDRESS followed by `/callback`. Generate a client secret.
+6. **The solidtime key.** In solidtime: Profile Settings > Create API Token.
+7. **The GitHub token**, to read your commits. This is separate from the sign-in in step 5. On GitHub: your profile picture > Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate new token.
    - Resource owner: your own account.
    - Repository access: Only select repositories, and pick them.
    - Permissions: Repository permissions > Contents > Read-only. GitHub adds Metadata by itself. Nothing else. The switches need no more than this.
    - Expiration: your choice. When it ends, make a new one and replace the secret.
 
    For an organization's repositories, make a second token with the organization as the resource owner. The organization may have to approve it. This works only if you're a member, not an outside collaborator.
-9. **The keys go in Cloudflare.** Workers & Pages > agent-proxy > Settings > Variables and Secrets. Add these, each with the type Secret. Deployments keep them.
-   - `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`, from step 6
-   - `SOLIDTIME_API_TOKEN`, from step 7
-   - `GITHUB_COMMITS_TOKEN`, from step 8
+8. **The keys go in Cloudflare.** Workers & Pages > agent-proxy > Settings > Variables and Secrets. Add these, each with the type Secret. Deployments keep them.
+   - `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`, from step 5
+   - `SOLIDTIME_API_TOKEN`, from step 6
+   - `GITHUB_COMMITS_TOKEN`, from step 7
    - `GITHUB_ORG_COMMITS_TOKEN`, only if you made the second token
-10. **Claude.** On the web: Customize > Connectors > Add > Add custom connector, with ADDRESS followed by `/mcp`. Choose OAuth, and Automatic registration (DCR) if asked. Then sign in with GitHub.
+9. **Claude.** On the web: Customize > Connectors > Add > Add custom connector, with ADDRESS followed by `/mcp`. Choose OAuth, and Automatic registration (DCR) if asked. Then sign in with GitHub, and choose which connection this is.
+10. **Access, for your page.** In Cloudflare, open Zero Trust. The first time, it asks for a team name and a plan: the Free plan is enough, though Cloudflare still asks for payment details. Pick an address for the page, such as `agents.` and your domain. It is called PAGE below, without `https://`.
+    - Access controls > Applications > Create new application > Self-hosted and private > Add public hostname: PAGE, with no path.
+    - Policy: action Allow, include Emails, and your own email address only.
+    - Login methods: only Cloudflare, or only GitHub. Leave out One-time PIN, because an agent that reads your mail could read the PIN.
+    - Then copy the application's Audience (AUD) tag, and your team domain, which ends in `.cloudflareaccess.com`.
+    - Don't use "Protect this Worker behind Access" on the Worker itself. It would cover the agents' address too and lock them out.
+11. **The page's settings.** Workers & Pages > agent-proxy > Settings > Variables and Secrets, each with the type Secret:
+    - `PANEL_HOST`: PAGE
+    - `PANEL_EMAIL`: the email address in the policy. It must be the one you sign in with there.
+    - `ACCESS_TEAM`: the team domain
+    - `ACCESS_AUD`: the AUD tag
+    - `PANEL_SETUP_CODE`: at least 20 random characters, from a password manager
+12. **The page's address.** On the same Worker: Domains & Routes > Add > Custom Domain: PAGE.
+13. **Your passkey.** Open PAGE, sign in, and enter the setup code. Then delete `PANEL_SETUP_CODE` in Cloudflare. If you ever lose the passkey, put a new code there and add another.
+14. **A smaller token.** Do this last. Make a new token with the role Editor on the agent-proxy Worker only, put it in `CLOUDFLARE_API_TOKEN` in place of the first one, and delete the first one. It can update this Worker and nothing else in the account. The first token had to be wider, because creating a Worker needs more. The database behind your page is part of the Worker, so it needs no permission of its own.
 
 ## Add an app
 
@@ -96,11 +134,11 @@ A module never holds a key, and can't reach another app's.
 
 ## Turn it off
 
-One app: set `enabled: false` and approve, or revoke its key in the app, which works at once. Everything: delete the Worker in Cloudflare.
+One agent: revoke it on your page. One app: set `enabled: false` and approve, or revoke its key in the app, which works at once. Everything: delete the Worker in Cloudflare.
 
 ## Good to know
 
-- One GitHub account can sign in, set in `permissions.ts` and checked on every call. Sign-ins go only to Claude's own address.
+- One GitHub account can sign agents in, set in `permissions.ts` and checked on every call. Sign-ins go only to Claude's own address.
 - Cloudflare's Logs tab shows which operation ran and whether it was refused, never the contents.
 - Turning on an action for the first time? Try it once together with the agent on something that doesn't matter. The requests follow solidtime's published API client, and the tests never contact the real apps.
 - solidtime lets an owner change anyone's time. So before the proxy changes or deletes your own time, it checks that every entry is yours. The team's time has switches of its own.

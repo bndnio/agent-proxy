@@ -1,5 +1,6 @@
 /**
  * WHAT AGENTS MAY DO. All the limits are in this one file, one section per app.
+ * This is the outer limit for every agent. The owner's page divides it between them, and can't go past it.
  *
  *   true  = allowed
  *   false = refused: nothing is sent to the app, and Claude doesn't see the action
