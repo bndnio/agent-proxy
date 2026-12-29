@@ -5,7 +5,7 @@
 <title>Agent proxy</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style nonce="__NONCE__">
-/* Follows the device. The button in the sidebar sets data-look, which wins. */
+/* Follows the device. The picker in the sidebar sets data-look, which wins. */
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0e1214);--up:light-dark(#f2f5f5,#171d20);--ink:light-dark(#11191b,#e8eeee);--dim:light-dark(#586568,#98a6a9);--line:light-dark(#dfe5e6,#273034);--off:light-dark(#8b999c,#5b686c);
 --read:light-dark(#08756c,#3cbfb0);--write:light-dark(#4a4fc4,#9fa4ff);--delete:light-dark(#b8263a,#ff8f9b);--share:light-dark(#8a5a00,#f0bd62);--manage:light-dark(#9a2c80,#f19fdc)}
 :root[data-look=light]{color-scheme:light}:root[data-look=dark]{color-scheme:dark}
@@ -18,13 +18,13 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer;background:
 svg.i{width:14px;height:14px;flex:none;vertical-align:-2px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .dim{color:var(--dim)}.sp{flex:1}.strong{font-weight:600}
 .shell{display:grid;grid-template-columns:204px minmax(0,1fr);min-height:100vh}
-aside{background:var(--up);border-right:1px solid var(--line);padding:12px 8px;display:flex;flex-direction:column;gap:10px;position:sticky;top:0;height:100vh}
+aside{background:var(--up);border-right:1px solid var(--line);padding:12px 8px;display:flex;flex-direction:column;gap:10px;position:sticky;top:0;height:100vh;height:100dvh}
 .brand{font-weight:650;font-size:14px;display:flex;gap:8px;align-items:center;padding:2px 8px}
 nav{display:flex;flex-direction:column;gap:1px;flex:1;overflow:auto}nav h2{font-size:13px;font-weight:500;color:var(--dim);padding:6px 8px 3px}nav h2:not(:first-child){padding-top:14px}
 nav button{display:flex;gap:8px;justify-content:space-between;align-items:center;padding:0 8px;min-height:28px;border-radius:5px;flex:none}nav button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}nav small{font-size:13px;color:var(--dim);white-space:nowrap}
 nav button:hover{background:var(--line)}nav [aria-current]{background:var(--ink)!important;color:var(--bg)}nav [aria-current] small{color:inherit;opacity:.8}
-.sf{display:flex;gap:8px;align-items:center;padding:0 4px}
-.ib{width:28px;height:28px;display:grid;place-items:center;border-radius:5px;color:var(--dim)}.ib:hover{color:var(--ink);background:var(--line)}
+.sf{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:0 8px;flex:none}
+.look{display:flex;border:1px solid var(--off);border-radius:5px;overflow:hidden}.look button{width:27px;height:24px;display:grid;place-items:center;color:var(--dim)}.look button:hover{color:var(--ink);background:var(--line)}.look [aria-pressed=true]{background:var(--ink)!important;color:var(--bg)!important}.look :focus-visible{outline-offset:-3px}
 main{padding:14px 20px 80px;max-width:940px;width:100%}
 .head{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;min-height:30px}
 .btn{border:1px solid var(--off);border-radius:5px;padding:0 10px;min-height:28px;white-space:nowrap;font-weight:500}.btn:hover{border-color:var(--ink)}
@@ -49,7 +49,7 @@ main{padding:14px 20px 80px;max-width:940px;width:100%}
 .ck[aria-checked=true]{color:var(--ink)}.ck[aria-checked=true] i{background:var(--c);border-color:var(--c)}.ck[aria-checked=true] i svg{visibility:visible}.ck.hit{outline:2px solid var(--ink);outline-offset:1px;border-radius:3px}
 .mk{color:var(--share)}.tag{color:var(--c);font-weight:600}
 .lf{border-top:1px solid var(--line);padding:6px 12px;color:var(--dim);display:flex;gap:6px;align-items:center}
-.bar{position:fixed;inset:auto 0 0;background:var(--ink);color:var(--bg);z-index:5;display:flex;gap:10px;align-items:center;justify-content:center;padding:9px 16px}.bar .btn{border-color:var(--bg)}.bar .btn.go{background:var(--bg);color:var(--ink)}.bar :focus-visible{outline-color:var(--bg)}
+.bar{position:fixed;inset:auto 0 0 204px;background:var(--ink);color:var(--bg);z-index:5;display:flex;gap:10px;align-items:center;justify-content:center;padding:9px 16px}.bar .btn{border-color:var(--bg)}.bar .btn.go{background:var(--bg);color:var(--ink)}.bar :focus-visible{outline-color:var(--bg)}
 .field{min-height:30px;border:1px solid var(--off);border-radius:5px;background:var(--bg);padding:0 8px;max-width:100%}label .field{display:block;width:100%;margin-top:4px}
 .seg{display:flex;border:1px solid var(--off);border-radius:5px;overflow:hidden}.seg button{padding:0 10px;min-height:28px;color:var(--dim)}.seg button:hover{color:var(--ink)}.seg [aria-pressed=true]{background:var(--ink);color:var(--bg)!important}.seg :focus-visible{outline-offset:-3px}
 .day{padding:16px 0 5px}
@@ -60,10 +60,10 @@ dialog{border:1px solid var(--line);border-radius:9px;padding:0;background:var(-
 .key{display:flex;gap:8px;align-items:center;background:var(--up);border-radius:5px;padding:7px 7px 7px 10px}.key code{flex:1;overflow-wrap:anywhere}
 .cta{display:flex;flex-wrap:wrap;gap:8px;align-items:end}.cta label{flex:1 1 200px}.setup{padding:12px;margin:0 0 14px;display:grid;gap:8px}.msg,.warn{color:var(--delete);font-weight:500}.msg:empty{display:none}.empty{padding:14px 0;color:var(--dim)}.load{margin-top:12px}
 @media(max-width:920px){.r{grid-template-columns:minmax(0,1fr) 34px 44px;gap:0 8px;padding-block:1px}.r .cl{grid-column:2;grid-row:1}.r .ct{grid-column:3;grid-row:1}.r .pills{grid-column:1/-1;padding:0 0 6px 20px}.r .pills:empty,.r.h .pills{display:none}}
-@media(max-width:720px){.shell{display:block}aside{display:grid;grid-template-columns:minmax(0,1fr) auto;height:auto;position:static;border-right:0;border-bottom:1px solid var(--line);padding:8px 10px;gap:6px}
+@media(max-width:720px){.shell{display:block}aside{display:grid;grid-template-columns:minmax(0,1fr) auto;height:auto;position:static;border-right:0;border-bottom:1px solid var(--line);padding:8px 10px;gap:6px}.bar{left:0}
 nav{grid-column:1/-1;grid-row:2;flex-direction:row;gap:4px}nav h2,nav small{display:none}main{padding:12px 14px 80px}.panel{padding-left:14px}.lv{grid-template-columns:minmax(0,1fr)}
 .log li{grid-template-columns:64px minmax(0,1fr) auto}.log .what,.log small{grid-column:2/-1}.log .what{grid-row:2}}
-@media(pointer:coarse){.btn,.ib,.t,.r,nav button,.seg button,.link{min-height:38px}.ib{width:38px}.ck{padding:8px 0}.pill{padding-block:6px}.field{min-height:40px;font-size:16px}.sw::before{inset:-11px -8px}}
+@media(pointer:coarse){.btn,.t,.r,nav button,.seg button,.link{min-height:38px}.look button{width:38px;height:36px}.ck{padding:8px 0}.pill{padding-block:6px}.field{min-height:40px;font-size:16px}.sw::before{inset:-11px -8px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -71,7 +71,7 @@ nav{grid-column:1/-1;grid-row:2;flex-direction:row;gap:4px}nav h2,nav small{disp
 <div class="shell">
 <aside><div class="brand"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 4.5h5M1 11.5h5M10 4.5h5"/><rect x="6" y="1.5" width="4" height="13" rx="1.2" fill="currentColor"/></svg>Agent proxy</div>
 <nav id="nav" aria-label="Agents and pages"></nav>
-<div class="sf"><button class="ib" id="look"></button><button class="link" id="out" data-do="signout">Sign out</button></div></aside>
+<div class="sf"><div class="look" id="look" role="group" aria-label="Theme"></div><button class="link" id="out" data-do="signout">Sign out</button></div></aside>
 <main id="main"><p class="dim">Loading</p></main></div>
 <div id="bar"></div>
 <dialog id="dlg" aria-label="Details"></dialog>
@@ -403,19 +403,19 @@ addEventListener("beforeunload", (e) => { if (Object.keys(ui.drafts).length) e.p
 $("dlg").addEventListener("close", () => { $("dlg").innerHTML = ""; });
 
 // Follows the device until the owner picks a theme, and remembers that on this device.
-const LOOKS = { auto: "same as this device", light: "light", dark: "dark" };
-let theme = "auto";
+const LOOKS = { light: "Light", dark: "Dark", auto: "Same as this device" };
+$("look").innerHTML = Object.entries(LOOKS).map(([k, name]) => `<button id="look-${k}" data-theme="${k}" title="${name}" aria-label="${name}">${icon[k]}</button>`).join("");
 const look = (v) => {
-	theme = Object.hasOwn(LOOKS, v) ? v : "auto";
+	const theme = Object.hasOwn(LOOKS, v) ? v : "auto";
 	document.documentElement.dataset.look = theme;
-	$("look").innerHTML = icon[theme];
-	$("look").title = "Theme: " + LOOKS[theme];
-	$("look").setAttribute("aria-label", "Theme: " + LOOKS[theme] + ". Change");
+	for (const b of $("look").children) b.setAttribute("aria-pressed", b.dataset.theme === theme);
 };
 try { look(localStorage.getItem("look")); } catch { look("auto"); }
-$("look").addEventListener("click", () => {
-	look({ auto: "light", light: "dark", dark: "auto" }[theme]);
-	try { localStorage.setItem("look", theme); } catch {}
+$("look").addEventListener("click", (e) => {
+	const b = e.target.closest("button");
+	if (!b) return;
+	look(b.dataset.theme);
+	try { localStorage.setItem("look", b.dataset.theme); } catch {}
 });
 
 load().then(route, fail);
