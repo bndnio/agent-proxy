@@ -60,18 +60,23 @@ async function sendToGitHub(request: Request, env: Env, oauth: OAuthHelpers): Pr
 	const approved = await oauth.approveConsent(request, handle, { scope: [SCOPE] });
 	const verifier = crypto.randomUUID() + crypto.randomUUID();
 	const { state, headers } = await oauth.beginUpstream(approved.request, { data: { verifier }, headers: approved.headers });
+	headers.set("Location", await gitHubAddress(env, new URL("/callback", request.url).href, state, verifier));
+	return new Response(null, { status: 302, headers });
+}
+
+/** Where GitHub asks who you are. */
+export async function gitHubAddress(env: Env, redirectUri: string, state: string, verifier: string): Promise<string> {
 	const github = new URL("https://github.com/login/oauth/authorize");
 	github.search = new URLSearchParams({
 		client_id: env.GITHUB_CLIENT_ID!.trim(),
-		redirect_uri: new URL("/callback", request.url).href,
+		redirect_uri: redirectUri,
 		state,
 		code_challenge: await sha256(verifier),
 		code_challenge_method: "S256",
 		allow_signup: "false",
 		// No scope: GitHub then shares public profile information only.
 	}).toString();
-	headers.set("Location", github.href);
-	return new Response(null, { status: 302, headers });
+	return github.href;
 }
 
 async function finish(request: Request, env: Env, oauth: OAuthHelpers): Promise<Response> {
@@ -159,7 +164,7 @@ export function isOwner(githubId: unknown, owner: number = OWNER_GITHUB_ID): boo
 }
 
 /** Asks GitHub who signed in, then drops GitHub's token. It is not stored. */
-async function whoSignedIn(code: string, verifier: string, redirectUri: string, env: Env): Promise<number> {
+export async function whoSignedIn(code: string, verifier: string, redirectUri: string, env: Env): Promise<number> {
 	const exchange = await fetch("https://github.com/login/oauth/access_token", {
 		method: "POST",
 		headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
@@ -188,7 +193,7 @@ async function sha256(text: string): Promise<string> {
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
-function page(title: string, body: string, status = 200, headers = new Headers()): Response {
+export function page(title: string, body: string, status = 200, headers = new Headers()): Response {
 	headers.set("Content-Type", "text/html; charset=utf-8");
 	headers.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'");
 	headers.set("X-Frame-Options", "DENY");

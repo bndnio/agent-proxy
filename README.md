@@ -33,7 +33,7 @@ GitHub's switches cover what a read-only token can show about a repository: bran
 
 ## Your page
 
-The page has an address of its own, and only you can open it. It shows each connection, what it can reach, and what it used or was refused.
+It is at ADDRESS followed by `/panel`. You sign in with the same GitHub app as agents do, and only your account gets in. It shows each connection, what it can reach, and what it used or was refused.
 
 - **It can't go past `permissions.ts`.** Anything off in the code shows as locked. When you allow an action in the code later, it starts off for every connection. When you stop allowing one, every connection forgets it.
 - **A new connection starts with nothing.** Claude, connected before the page existed, keeps what it could do then.
@@ -49,9 +49,10 @@ The page has an address of its own, and only you can open it. It shows each conn
 
 ### Why an agent can't open or use your page
 
-- Your page and the agents' address never answer for each other. The agents' address has no way to change settings, and an agent's key or sign-in means nothing on your page.
-- Cloudflare Access asks who you are before a request arrives, and the page checks Access's signed note again itself. If Access is off or a setting is missing, the page stays closed.
-- If an agent drives a browser where you are signed in, it could look at the page and take access away. It can't give any, because that needs your touch on the passkey.
+- The page has a sign-in of its own. An agent's key, token or sign-in is never looked at there, and the page's session opens nothing for agents.
+- The session is a cookie that the browser sends only to `/panel`, and never from another site. It ends after an hour without use, and after twelve in any case.
+- Changes are taken only from the page itself, not from another site open in the same browser.
+- **Your GitHub sign-in alone can't give an agent more.** Someone who has it, or an agent driving a browser where you are signed in to GitHub, could look at the page, switch things off and revoke connections. They could also connect a Claude as a connection you already have, with the access it has now. Switching something on, making a key and removing a passkey need your passkey. Adding a passkey needs a setup code from Cloudflare.
 
 It doesn't stop someone who can change the Worker or its secrets in Cloudflare.
 
@@ -108,21 +109,10 @@ Do these in order. Step 1 comes first because without it nothing waits for you.
    - `GITHUB_COMMITS_TOKEN`, from step 7
    - `GITHUB_ORG_COMMITS_TOKEN`, only if you made the second token
 9. **Claude.** On the web: Customize > Connectors > Add > Add custom connector, with ADDRESS followed by `/mcp`. Choose OAuth, and Automatic registration (DCR) if asked. Then sign in with GitHub, and choose which connection this is.
-10. **Access, for your page.** In Cloudflare, open Zero Trust. The first time, it asks for a team name and a plan: the Free plan is enough, though Cloudflare still asks for payment details. Pick an address for the page, such as `agents.` and your domain. It is called PAGE below, without `https://`.
-    - Access controls > Applications > Create new application > Self-hosted and private > Add public hostname: PAGE, with no path.
-    - Policy: action Allow, include Emails, and your own email address only.
-    - Login methods: only Cloudflare, or only GitHub. Leave out One-time PIN, because an agent that reads your mail could read the PIN.
-    - Then copy the application's Audience (AUD) tag, and your team domain, which ends in `.cloudflareaccess.com`.
-    - Don't use "Protect this Worker behind Access" on the Worker itself. It would cover the agents' address too and lock them out.
-11. **The page's settings.** Workers & Pages > agent-proxy > Settings > Variables and Secrets, each with the type Secret:
-    - `PANEL_HOST`: PAGE
-    - `PANEL_EMAIL`: the email address in the policy. It must be the one you sign in with there.
-    - `ACCESS_TEAM`: the team domain
-    - `ACCESS_AUD`: the AUD tag
-    - `PANEL_SETUP_CODE`: at least 20 random characters, from a password manager
-12. **The page's address.** On the same Worker: Domains & Routes > Add > Custom Domain: PAGE.
-13. **Your passkey.** Open PAGE, sign in, and enter the setup code. Then delete `PANEL_SETUP_CODE` in Cloudflare. If you ever lose the passkey, put a new code there and add another.
-14. **A smaller token.** Do this last. Make a new token with the role Editor on the agent-proxy Worker only, put it in `CLOUDFLARE_API_TOKEN` in place of the first one, and delete the first one. It can update this Worker and nothing else in the account. The first token had to be wider, because creating a Worker needs more. The database behind your page is part of the Worker, so it needs no permission of its own.
+10. **Your page.** In Cloudflare, add one more Secret in the same place as in step 8: `PANEL_SETUP_CODE`, with at least 20 random characters from a password manager.
+    - Open ADDRESS followed by `/panel`, sign in with GitHub, enter the code and add your passkey.
+    - Then delete `PANEL_SETUP_CODE` in Cloudflare. If you ever lose the passkey, put a new code there and add another.
+11. **A smaller token.** Do this last. Make a new token with the role Editor on the agent-proxy Worker only, put it in `CLOUDFLARE_API_TOKEN` in place of the first one, and delete the first one. It can update this Worker and nothing else in the account. The first token had to be wider, because creating a Worker needs more. The database behind your page is part of the Worker, so it needs no permission of its own.
 
 ## Add an app
 

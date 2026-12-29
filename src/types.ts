@@ -6,11 +6,7 @@ export interface Env {
 	REGISTER_LIMITER: RateLimit;
 	/** Who may connect, what each may do, and the activity. */
 	CONTROL: DurableObjectNamespace<Control>;
-	// The owner's page. Without all of the first four it stays closed.
-	PANEL_HOST?: string;
-	PANEL_EMAIL?: string;
-	ACCESS_TEAM?: string;
-	ACCESS_AUD?: string;
+	/** Lets the owner add a passkey to the page. Each code works once. */
 	PANEL_SETUP_CODE?: string;
 	GITHUB_CLIENT_ID?: string;
 	GITHUB_CLIENT_SECRET?: string;

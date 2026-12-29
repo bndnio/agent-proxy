@@ -9,63 +9,68 @@ import html from "../src/panel/page.html?raw";
 
 vi.mock("../permissions", async (original) => ({ ...(await original<typeof import("../permissions")>()), OWNER_GITHUB_ID: 4242 }));
 
-const PANEL = "https://agents.example.com";
-const AGENTS = "https://agent-proxy.example.com";
-const TEAM = "test-team.cloudflareaccess.com";
-const AUD = "a".repeat(64);
-const EMAIL = "owner@example.com";
+const SITE = "https://agent-proxy.example.com";
+const AGENTS = SITE;
+const PANEL = `${SITE}/panel`;
 const CODE = "a-made-up-setup-code-1234";
 const env = {
-	...(testEnv as object), PANEL_HOST: "agents.example.com", PANEL_EMAIL: "Owner@example.com", ACCESS_TEAM: TEAM, ACCESS_AUD: AUD, PANEL_SETUP_CODE: CODE,
+	...(testEnv as object), PANEL_SETUP_CODE: CODE, GITHUB_CLIENT_ID: "test-client", GITHUB_CLIENT_SECRET: "test-secret",
 	REGISTER_LIMITER: { limit: async () => ({ success: true }) },
 } as unknown as Env;
 const ALLOWED = ["solidtime/create_draft_invoice", "solidtime/get_account", "solidtime/list_time_entries", "github/list_my_commits"];
 
-let accessKeys: CryptoKeyPair, otherKeys: CryptoKeyPair, passkey: CryptoKeyPair;
+let passkey: CryptoKeyPair;
+let session = "";
+let githubId = 4242;
 beforeAll(async () => {
-	const rsa = { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" };
-	accessKeys = (await crypto.subtle.generateKey(rsa, true, ["sign", "verify"])) as CryptoKeyPair;
-	otherKeys = (await crypto.subtle.generateKey(rsa, true, ["sign", "verify"])) as CryptoKeyPair;
 	passkey = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
 });
 const appCalls: string[] = [];
 beforeEach(async () => {
 	appCalls.length = 0;
-	const jwk = (await crypto.subtle.exportKey("jwk", accessKeys.publicKey)) as JsonWebKey;
+	githubId = 4242;
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 		const { url } = new Request(input as RequestInfo, init);
-		if (url === `https://${TEAM}/cdn-cgi/access/certs`) return Response.json({ keys: [{ ...jwk, kid: "one" }] });
+		if (url === "https://github.com/login/oauth/access_token") return Response.json({ access_token: "gh-token" });
+		if (url === "https://api.github.com/user") return Response.json({ id: githubId });
 		appCalls.push(url);
 		if (url.endsWith("/users/me/memberships")) return Response.json({ data: [{ id: "m", organization: { id: "o", name: "Org", currency: "CAD" } }] });
 		if (url.endsWith("/users/me")) return Response.json({ data: { timezone: "America/Vancouver" } });
 		return new Response("unexpected", { status: 599 });
 	});
+	session = await signIn();
 });
 afterEach(() => vi.unstubAllGlobals());
 
-// ---- Cloudflare Access ----
-const text64 = (value: unknown) => toBase64Url(new TextEncoder().encode(JSON.stringify(value)));
-async function note(claims: object = {}, { header = {}, key = accessKeys }: { header?: object; key?: CryptoKeyPair } = {}) {
-	const now = Math.floor(Date.now() / 1000);
-	const signed = `${text64({ alg: "RS256", kid: "one", ...header })}.${text64({ iss: `https://${TEAM}`, aud: [AUD], email: EMAIL, type: "app", exp: now + 60, nbf: now, ...claims })}`;
-	return `${signed}.${toBase64Url(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key.privateKey, new TextEncoder().encode(signed)))}`;
-}
+// ---- Signing in to the page ----
 async function send(url: string, init?: RequestInit, using: Env = env): Promise<Response> {
 	const ctx = createExecutionContext();
 	const response = await worker.fetch(new Request(url, { redirect: "manual", ...init }) as never, using, ctx);
 	await waitOnExecutionContext(ctx);
 	return response;
 }
-const get = async (path: string) => send(PANEL + path, { headers: { "Cf-Access-Jwt-Assertion": await note() } });
-const post = async (path: string, body: unknown, headers: Record<string, string> = {}) =>
-	send(PANEL + path, { method: "POST", body: JSON.stringify(body), headers: { "Cf-Access-Jwt-Assertion": await note(), "Content-Type": "application/json", Origin: PANEL, ...headers } });
+const jar = (response: Response) => response.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+async function start() {
+	const response = await send(`${PANEL}/sign-in`, { method: "POST", headers: { Origin: SITE } });
+	return { response, cookie: jar(response), to: new URL(response.headers.get("Location")!) };
+}
+const comeBack = (state: string, cookie: string) => send(`${SITE}/callback?code=gh-code&state=${encodeURIComponent(state)}`, { headers: { Cookie: cookie } });
+async function signIn(): Promise<string> {
+	const { cookie, to } = await start();
+	const back = await comeBack(to.searchParams.get("state")!, cookie);
+	expect(back.status).toBe(200);
+	return back.headers.getSetCookie().find((c) => c.startsWith("__Secure-panel="))!.split(";")[0]!;
+}
+const get = async (path: string, cookie = session) => send(PANEL + path, { headers: { Cookie: cookie } });
+const post = async (path: string, body: unknown, headers: Record<string, string> = {}, using = env) =>
+	send(PANEL + path, { method: "POST", body: JSON.stringify(body), headers: { Cookie: session, "Content-Type": "application/json", Origin: SITE, ...headers } }, using);
 const state = async () => (await (await get("/api/state")).json()) as any;
 
 // ---- A passkey ----
 const ID = toBase64Url(new TextEncoder().encode("test-passkey"));
 const bytes = (...parts: (Uint8Array | number[])[]) => new Uint8Array(parts.flatMap((part) => [...part]));
-const data = async (flags: number, host = "agents.example.com", rest: Uint8Array | number[] = []) => bytes(await sha256(host), [flags], [0, 0, 0, 0], rest);
-const client = (type: string, challenge: string, origin = PANEL) => new TextEncoder().encode(JSON.stringify({ type, challenge, origin, crossOrigin: false }));
+const data = async (flags: number, host = "agent-proxy.example.com", rest: Uint8Array | number[] = []) => bytes(await sha256(host), [flags], [0, 0, 0, 0], rest);
+const client = (type: string, challenge: string, origin = SITE) => new TextEncoder().encode(JSON.stringify({ type, challenge, origin, crossOrigin: false }));
 /** Web Crypto gives r and s. A real passkey wraps them in DER. */
 function der(raw: Uint8Array) {
 	const part = (value: Uint8Array) => {
@@ -85,8 +90,7 @@ async function prove(challenge: string, { flags = 0x05, host, origin, key = pass
 	return { challenge, id: ID, clientData: toBase64Url(clientData), authenticatorData: toBase64Url(authenticatorData), signature: toBase64Url(der(raw)) };
 }
 async function makePasskey(code = CODE, using = env) {
-	const headers = { "Cf-Access-Jwt-Assertion": await note(), "Content-Type": "application/json", Origin: PANEL };
-	const start = await send(`${PANEL}/api/passkey/start`, { method: "POST", headers, body: JSON.stringify({ code }) }, using);
+	const start = await post("/api/passkey/start", { code }, {}, using);
 	if (!start.ok) return start;
 	const { challenge } = (await start.json()) as any;
 	const id = new TextEncoder().encode("test-passkey");
@@ -95,7 +99,7 @@ async function makePasskey(code = CODE, using = env) {
 		clientData: toBase64Url(client("webauthn.create", challenge)),
 		authenticatorData: toBase64Url(await data(0x45, undefined, bytes(new Uint8Array(16), [0, id.length], id, [0xa0]))),
 	};
-	return send(`${PANEL}/api/passkey/finish`, { method: "POST", headers, body: JSON.stringify({ code, challenge, made }) }, using);
+	return post("/api/passkey/finish", { code, challenge, made }, {}, using);
 }
 async function change(wanted: Change, how?: Parameters<typeof prove>[1]): Promise<Response> {
 	const plan = await post("/api/prepare", { change: wanted });
@@ -119,59 +123,108 @@ async function mcp(key: string, method: string, params: unknown = {}, using = en
 }
 const tools = async (key: string) => (await mcp(key, "tools/list")).result.tools.map((t: any) => t.name).sort();
 
-describe("the door to the owner's page", () => {
-	it("opens only for the owner's own, current note from Access", async () => {
-		const refused: [string, string | null][] = [
-			["none", null],
-			["not a note", "a.b.c"],
-			["another email", await note({ email: "someone@example.com" })],
-			["a machine's note", await note({ email: undefined, common_name: "service" })],
-			["another application", await note({ aud: ["b".repeat(64)] })],
-			["another team", await note({ iss: "https://other.cloudflareaccess.com" })],
-			["ended", await note({ exp: Math.floor(Date.now() / 1000) - 5 })],
-			["no end", await note({ exp: undefined })],
-			["the wrong kind", await note({ type: "org" })],
-			["signed by someone else", await note({}, { key: otherKeys })],
-			["unsigned", await note({}, { header: { alg: "none" } })],
-			["an unknown key", await note({}, { header: { kid: "two" } })],
-		];
-		for (const path of ["/", "/api/state", "/api/activity"]) {
-			for (const [why, value] of refused) expect((await send(PANEL + path, { headers: value ? { "Cf-Access-Jwt-Assertion": value } : {} })).status, `${path} ${why}`).toBe(403);
-			expect((await get(path)).status, path).toBe(200);
-		}
+describe("signing in to the page", () => {
+	const strict = "HttpOnly; Secure; SameSite=Strict";
+
+	it("lets in only the owner's GitHub account, with a strict cookie for /panel alone", async () => {
+		const { response, cookie, to } = await start();
+		expect(response.headers.get("Set-Cookie")).toMatch(/^__Secure-panel-start=[\w-]{43}; Path=\/callback; Max-Age=600; HttpOnly; Secure; SameSite=Lax$/);
+		expect(to.origin + to.pathname).toBe("https://github.com/login/oauth/authorize");
+		// The callback address that the GitHub app already has, to the letter.
+		expect(to.searchParams.get("redirect_uri")).toBe(`${SITE}/callback`);
+		expect(to.searchParams.has("scope")).toBe(false);
+		const back = await comeBack(to.searchParams.get("state")!, cookie);
+		const given = back.headers.getSetCookie().find((c) => c.startsWith("__Secure-panel="))!;
+		expect(given).toContain(`Path=/panel; Max-Age=43200; ${strict}`);
+		expect(back.headers.get("Location")).toBeNull();
+		expect((await get("", given.split(";")[0])).status).toBe(200);
+
+		githubId = 9999;
+		const other = await start();
+		const refused = await comeBack(other.to.searchParams.get("state")!, other.cookie);
+		expect(refused.status).toBe(403);
+		expect(jar(refused)).not.toMatch(/__Secure-panel=/);
 	});
 
-	it("stays closed while any setting is missing", async () => {
-		for (const name of ["PANEL_EMAIL", "ACCESS_TEAM", "ACCESS_AUD"]) {
-			expect((await send(`${PANEL}/`, { headers: { "Cf-Access-Jwt-Assertion": await note() } }, { ...env, [name]: undefined })).status, name).toBe(403);
+	it("only takes GitHub's answer in the browser that asked, once", async () => {
+		const one = await start(), two = await start();
+		const state = one.to.searchParams.get("state")!;
+		for (const [why, cookie, given] of [["no cookie", "", state], ["another browser", two.cookie, state], ["made up", one.cookie, "panel.made-up"]] as const) {
+			const response = await comeBack(given, cookie);
+			expect(response.status, why).toBe(400);
+			expect(jar(response), why).not.toMatch(/__Secure-panel=[\w-]/);
 		}
-		expect((await send(`${PANEL}/`, { headers: { "Cf-Access-Jwt-Assertion": await note() } }, { ...env, ACCESS_TEAM: "evil.example/x.cloudflareaccess.com" })).status).toBe(403);
+		expect((await comeBack(state, one.cookie)).status).toBe(200);
+		expect((await comeBack(state, one.cookie)).status, "twice").toBe(400);
+		expect((await send(`${PANEL}/sign-in`, { method: "POST", headers: { Origin: "https://evil.example" } })).status).toBe(403);
 	});
 
-	it("keeps the two addresses apart", async () => {
-		const headers = { "Cf-Access-Jwt-Assertion": await note() };
-		for (const path of ["/api/state", "/api/activity"]) expect((await send(AGENTS + path, { headers })).status, path).toBe(404);
-		expect(await (await send(`${AGENTS}/`, { headers })).text()).not.toContain("Agent access");
-		for (const path of ["/mcp", "/authorize", "/.well-known/oauth-authorization-server"]) expect((await get(path)).status, path).toBe(404);
-		expect((await post("/oauth/register", {})).status).toBe(404);
-		expect((await post("/mcp", {})).status).toBe(404);
+	it("shows nothing without a session, and says how to sign in", async () => {
+		for (const cookie of ["", "__Secure-panel=", `__Secure-panel=${"A".repeat(43)}`, session.slice(0, -1), session.replace("panel=", "panel-start=")]) {
+			const front = await get("", cookie);
+			expect(front.status, cookie).toBe(401);
+			expect(await front.text()).toContain("Continue with GitHub");
+			for (const path of ["/api/state", "/api/activity"]) expect((await get(path, cookie)).status, cookie + path).toBe(401);
+			expect((await post("/api/change", { change: { type: "revoke", id: "claude" } }, { Cookie: cookie })).status, cookie).toBe(401);
+		}
+		expect((await state()).connections[0].revoked).toBeNull();
+	});
+
+	it("ends after an hour without use, after twelve in any case, and on signing out", async () => {
+		const from = Date.now();
+		const at = (minutes: number) => vi.useFakeTimers({ now: from + minutes * 60_000, toFake: ["Date"] });
+		try {
+			at(55);
+			expect((await get("/api/state")).status).toBe(200);
+			at(110);
+			expect((await get("/api/state")).status, "still in use").toBe(200);
+			at(171);
+			expect((await get("/api/state")).status, "an hour without use").toBe(401);
+			at(0);
+			session = await signIn();
+			for (let minutes = 50; minutes < 720; minutes += 50) {
+				at(minutes);
+				expect((await get("/api/state")).status).toBe(200);
+			}
+			at(721);
+			expect((await get("/api/state")).status, "twelve hours").toBe(401);
+		} finally {
+			vi.useRealTimers();
+		}
+		session = await signIn();
+		expect((await post("/api/sign-out", {})).headers.get("Set-Cookie")).toContain("Max-Age=0");
+		expect((await get("/api/state")).status).toBe(401);
+	});
+
+	it("keeps agents and the page apart, both ways", async () => {
+		// The page's session opens nothing for agents, wherever it is put.
+		const value = session.split("=")[1]!;
+		const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+		for (const headers of [{ Cookie: session }, { Authorization: `Bearer ${value}` }, { Authorization: `Bearer ap_${value}` }] as Record<string, string>[]) {
+			expect((await send(`${SITE}/mcp`, { method: "POST", headers, body })).status).toBe(401);
+		}
+		// A return from GitHub for one can't finish the other.
+		const { to, cookie } = await start();
+		expect((await send(`${SITE}/callback?code=x&state=${to.searchParams.get("state")!.slice(6)}`, { headers: { Cookie: cookie } })).status).toBe(400);
+		expect((await send(`${SITE}/connect`, { method: "POST", headers: { Origin: SITE, Cookie: cookie.replace("__Secure-panel-start", "__Host-connect") }, body: new URLSearchParams({ choice: "claude" }) })).status).toBeGreaterThanOrEqual(400);
 	});
 
 	it("takes changes only from the page itself", async () => {
 		const body = { change: { type: "revoke", id: "claude" } };
 		expect((await post("/api/change", body, { Origin: "https://evil.example" })).status).toBe(403);
+		expect((await post("/api/change", body, { Origin: "null" })).status).toBe(403);
 		expect((await post("/api/change", body, { "Content-Type": "text/plain" })).status).toBe(403);
-		expect((await send(`${PANEL}/api/change`, { method: "POST", body: JSON.stringify(body), headers: { "Cf-Access-Jwt-Assertion": await note(), "Content-Type": "application/json" } })).status).toBe(403);
+		expect((await send(`${PANEL}/api/change`, { method: "POST", body: JSON.stringify(body), headers: { Cookie: session, "Content-Type": "application/json" } })).status).toBe(403);
 		expect((await state()).connections[0].revoked).toBeNull();
 	});
 
 	it("serves a page that can only run its own script", async () => {
-		const response = await get("/");
+		const response = await get("");
 		const policy = response.headers.get("Content-Security-Policy")!;
 		const nonce = policy.match(/script-src 'nonce-([^']+)'/)![1]!;
 		expect(policy).toContain("default-src 'none'");
 		expect(await response.text()).toContain(`<script nonce="${nonce}">`);
-		expect((await get("/")).headers.get("Content-Security-Policy")).not.toContain(nonce);
+		expect((await get("")).headers.get("Content-Security-Policy")).not.toContain(nonce);
 		expect(html).not.toMatch(/ style="| on\w+="|https?:\/\//);
 		expect(html.match(/<script/g)).toHaveLength(1);
 	});
@@ -304,7 +357,7 @@ describe("an agent with a key", () => {
 		expect(await control(env).holder(key)).toBeNull();
 		expect(await control(env).holder(await hash(key))).toBeTruthy();
 		// The key opens nothing on the owner's page.
-		expect((await send(`${PANEL}/api/state`, { headers: { Authorization: `Bearer ${key}` } })).status).toBe(403);
+		expect((await send(`${PANEL}/api/state`, { headers: { Authorization: `Bearer ${key}`, Cookie: `__Secure-panel=${key.slice(3)}` } })).status).toBe(401);
 	});
 
 	it("can never be given what permissions.ts refuses", async () => {

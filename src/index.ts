@@ -70,8 +70,8 @@ const optionsFor = (origin: string): OAuthProviderOptions<Env> => ({
 export default {
 	async fetch(request, env, ctx) {
 		const url = new URL(request.url);
-		// The owner's page and the agents' address never answer for each other.
-		if (isPanel(url, env)) return panel(request, env);
+		// The owner's page has a sign-in of its own. Nothing for agents handles these addresses.
+		if (isPanel(url)) return panel(request, env);
 		if (url.pathname === "/oauth/register" && !(await env.REGISTER_LIMITER.limit({ key: "register" })).success) {
 			return new Response("Too many requests", { status: 429 });
 		}

@@ -1,12 +1,15 @@
-/** The owner's page, at an address of its own. Nothing here answers at the agents' address, and nothing for agents answers here. */
+/**
+ * The owner's page, under /panel. It has its own sign-in, and never looks at an agent's key or token.
+ * Agents' addresses never look at this page's session, and the browser only sends it to /panel.
+ */
 import { APPS } from "../apps";
 import { type Answer, type Change, control } from "../control";
 import { inCode } from "../gate";
 import { signOut } from "../sign-in";
 import { type Env, LEVELS, MARKS, SafeError } from "../types";
 import { fromBase64Url, hash, type NewPasskey, type Proof, random } from "../webauthn";
-import { isAtTheDoor, panelSettings } from "./door";
 import html from "./page.html";
+import { askToSignIn, endSession, finishSignIn, isPanelReturn, isSignedIn, startSignIn } from "./sign-in";
 
 const SECURITY = {
 	"Cache-Control": "no-store",
@@ -21,23 +24,19 @@ const SECURITY = {
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: SECURITY });
 const problem = (message: string, status: number) => json({ message }, status);
 
-export function isPanel(url: URL, env: Env): boolean {
-	const host = env.PANEL_HOST?.trim().toLowerCase();
-	return !!host && url.host === host;
-}
+export const isPanel = (url: URL) => url.pathname === "/panel" || url.pathname.startsWith("/panel/") || isPanelReturn(url);
 
 export async function panel(request: Request, env: Env): Promise<Response> {
 	const url = new URL(request.url);
-	const settings = panelSettings(env);
-	if (!settings || !(await isAtTheDoor(request, settings))) {
-		return new Response("This page is only for its owner.", { status: 403, headers: SECURITY });
-	}
-	const origin = `https://${settings.PANEL_HOST}`;
-	const route = `${request.method} ${url.pathname}`;
+	const { origin, host } = url;
+	if (isPanelReturn(url)) return finishSignIn(request, env);
+	const route = `${request.method} ${url.pathname.replace(/^\/panel\/$/, "/panel")}`;
 	try {
-		if (route === "GET /") return page();
-		if (route === "GET /api/state") return json({ ...(await control(env).state()), catalog: catalog(env), levels: LEVELS, marks: MARKS, setupCode: (env.PANEL_SETUP_CODE?.trim().length ?? 0) > 0 });
-		if (route === "GET /api/activity") {
+		if (route === "POST /panel/sign-in") return await startSignIn(request, env);
+		if (!(await isSignedIn(request, env))) return route === "GET /panel" ? askToSignIn() : problem("Your sign-in has ended. Load the page again.", 401);
+		if (route === "GET /panel") return page();
+		if (route === "GET /panel/api/state") return json({ ...(await control(env).state()), catalog: catalog(env), levels: LEVELS, marks: MARKS, setupCode: (env.PANEL_SETUP_CODE?.trim().length ?? 0) > 0 });
+		if (route === "GET /panel/api/activity") {
 			const before = Number(url.searchParams.get("before"));
 			return json(await control(env).activity({
 				connection: url.searchParams.get("connection") ?? undefined,
@@ -52,21 +51,23 @@ export async function panel(request: Request, env: Env): Promise<Response> {
 		const text = await request.text();
 		if (text.length > 100_000) return problem("That is too long.", 413);
 		const body = JSON.parse(text) as Record<string, any>;
-		const here = { origin, host: settings.PANEL_HOST };
+		const here = { origin, host };
 		switch (url.pathname) {
-			case "/api/prepare":
+			case "/panel/api/prepare":
 				return send(await control(env).prepare(body.change as Change));
-			case "/api/change": {
+			case "/panel/api/change": {
 				const change = body.change as Change;
 				const answer = await control(env).apply(change, (body.proof ?? null) as (Proof & { challenge: string }) | null, here);
 				// The connection is already refused. This also ends the sign-in itself, so Claude shows as signed out.
 				if (answer.ok && change.type === "revoke") await signOut(env, change.id).catch(() => console.error("sign-out failed"));
 				return send(answer);
 			}
-			case "/api/passkey/start":
+			case "/panel/api/passkey/start":
 				return send(await control(env).startPasskey(await setupCode(body.code, env)));
-			case "/api/passkey/finish":
+			case "/panel/api/passkey/finish":
 				return send(await control(env).finishPasskey(await setupCode(body.code, env), body.challenge, body.made as NewPasskey, here));
+			case "/panel/api/sign-out":
+				return Response.json({}, { headers: { ...SECURITY, "Set-Cookie": await endSession(request, env) } });
 			default:
 				return problem("Not found", 404);
 		}

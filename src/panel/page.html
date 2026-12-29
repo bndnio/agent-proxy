@@ -22,7 +22,7 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}a{color:var
 .top b{font-size:18px;font-weight:600;margin-right:auto}.top nav{display:flex;gap:4px}
 .top nav a{color:var(--dim);text-decoration:none;padding:0 14px;min-height:44px;display:flex;align-items:center;border-radius:22px}
 .top nav a:hover{color:var(--ink)}.top nav a[aria-current]{background:var(--up);color:var(--ink);font-weight:500}
-.look{display:flex;background:var(--up);border-radius:22px}.look button{width:44px;height:44px;border:0;background:none;border-radius:22px;color:var(--dim);display:grid;place-items:center}.look button:hover{color:var(--ink)}.look button[aria-pressed=true]{background:var(--ink);color:var(--inv)}
+.out{color:var(--dim);font-weight:400}.look{display:flex;background:var(--up);border-radius:22px}.look button{width:44px;height:44px;border:0;background:none;border-radius:22px;color:var(--dim);display:grid;place-items:center}.look button:hover{color:var(--ink)}.look button[aria-pressed=true]{background:var(--ink);color:var(--inv)}
 main{padding-block:36px 140px}
 .head{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:center;justify-content:space-between;margin-bottom:26px}
 .head>div{flex:1 1 320px}.dim{color:var(--dim)}.head p{margin-top:10px;max-width:60ch}
@@ -98,7 +98,7 @@ dialog::backdrop{background:#0009}
 </style>
 </head>
 <body>
-<header class="top"><div class="wrap"><b>Agent access</b><nav aria-label="Pages" id="nav"></nav><div class="look" role="group" aria-label="Theme">
+<header class="top"><div class="wrap"><b>Agent access</b><nav aria-label="Pages" id="nav"></nav><button class="link out" id="out" data-do="signout">Sign out</button><div class="look" role="group" aria-label="Theme">
 <button id="look-auto" data-look="auto" title="Match this device" aria-label="Match this device"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="8" rx="1.5"/><path d="M6 13.5h4"/></svg></button>
 <button id="look-light" data-look="light" title="Light" aria-label="Light"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.5v1.3M8 13.2v1.3M1.5 8h1.3M13.2 8h1.3M3.4 3.4l.9.9M11.7 11.7l.9.9M3.4 12.6l.9-.9M11.7 4.3l.9-.9"/></svg></button>
 <button id="look-dark" data-look="dark" title="Dark" aria-label="Dark"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.6A5.8 5.8 0 0 1 6.4 2.5a5.8 5.8 0 1 0 7.1 7.1z"/></svg></button></div></div></header>
@@ -107,7 +107,7 @@ dialog::backdrop{background:#0009}
 <dialog id="dlg" aria-label="Details"></dialog>
 <script nonce="__NONCE__">
 "use strict";
-// Everything shown comes from /api/state and /api/activity. The server checks every change again:
+// Everything shown comes from the server. The server checks every change again:
 // nothing this script decides can allow more than permissions.ts, or skip the passkey.
 const $ = (id) => document.getElementById(id);
 const esc = (text) => String(text).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
@@ -146,7 +146,7 @@ async function api(path, body) {
 	return value;
 }
 async function load() {
-	data = await api("/api/state");
+	data = await api("/panel/api/state");
 	all = {};
 	areas = {};
 	for (const app of data.catalog) for (const area of app.areas) {
@@ -158,7 +158,7 @@ async function loadLog(more) {
 	const last = more && ui.log.length ? ui.log[ui.log.length - 1].id : "";
 	const query = new URLSearchParams({ connection: ui.who, kind: ui.kind === "all" ? "" : ui.kind, before: last });
 	if (!ui.who) query.delete("connection");
-	const page = await api("/api/activity?" + query);
+	const page = await api("/panel/api/activity?" + query);
 	ui.log = more ? [...ui.log, ...page] : page;
 	ui.more = page.length === 100;
 }
@@ -168,7 +168,7 @@ const fromB64 = (text) => Uint8Array.from(atob(text.replaceAll("-", "+").replace
 
 /** Asks the server for a change. When it needs the passkey, the answer is good for this exact change only. */
 async function change(wanted) {
-	const plan = await api("/api/prepare", { change: wanted });
+	const plan = await api("/panel/api/prepare", { change: wanted });
 	let proof = null;
 	if (plan.passkey) {
 		const given = await navigator.credentials.get({ publicKey: {
@@ -180,10 +180,10 @@ async function change(wanted) {
 			authenticatorData: toB64(given.response.authenticatorData), signature: toB64(given.response.signature),
 		};
 	}
-	return api("/api/change", { change: wanted, proof });
+	return api("/panel/api/change", { change: wanted, proof });
 }
 async function addPasskey(code) {
-	const { challenge, known } = await api("/api/passkey/start", { code });
+	const { challenge, known } = await api("/panel/api/passkey/start", { code });
 	const made = await navigator.credentials.create({ publicKey: {
 		challenge: fromB64(challenge), rp: { id: location.hostname, name: "Agent access" },
 		user: { id: crypto.getRandomValues(new Uint8Array(16)), name: "Owner", displayName: "Owner" },
@@ -192,7 +192,7 @@ async function addPasskey(code) {
 		excludeCredentials: known.map((id) => ({ type: "public-key", id: fromB64(id) })), attestation: "none",
 	} }).catch(() => { throw new Error("No passkey was made."); });
 	const r = made.response;
-	await api("/api/passkey/finish", { code, challenge, made: {
+	await api("/panel/api/passkey/finish", { code, challenge, made: {
 		id: toB64(made.rawId), publicKey: toB64(r.getPublicKey()), alg: r.getPublicKeyAlgorithm(), clientData: toB64(r.clientDataJSON), authenticatorData: toB64(r.getAuthenticatorData()),
 	} });
 }
@@ -370,6 +370,7 @@ const MSG = '<p class="msg" role="alert"></p>';
 
 const DO = {
 	shut, reload: () => location.reload(),
+	signout: async () => { await api("/panel/api/sign-out", {}); ui.drafts = {}; location.reload(); },
 	see: (id) => go("c-" + id),
 	open: (id, key) => { ui.open[id + key] = !ui.open[id + key]; },
 	app: (id, app) => { const c = connection(id); const d = ui.drafts[id] || (ui.drafts[id] = { version: c.version, apps: [...c.apps], actions: [...c.actions] }); d.apps = d.apps.includes(app) ? d.apps.filter((a) => a !== app) : [...d.apps, app]; if (!count(c)) delete ui.drafts[id]; },

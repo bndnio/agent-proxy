@@ -44,6 +44,7 @@ export class Control extends DurableObject<Env> {
 			CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, connection TEXT, action TEXT, outcome TEXT NOT NULL, detail TEXT);
 			CREATE INDEX IF NOT EXISTS log_at ON log (at);
 			CREATE TABLE IF NOT EXISTS passkeys (id TEXT PRIMARY KEY, public_key TEXT NOT NULL, alg INTEGER NOT NULL, counter INTEGER NOT NULL, created INTEGER NOT NULL);
+			CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, github INTEGER NOT NULL, started INTEGER NOT NULL, seen INTEGER NOT NULL);
 			CREATE TABLE IF NOT EXISTS once (id TEXT PRIMARY KEY, about TEXT NOT NULL, expires INTEGER NOT NULL);
 			CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT);
 		`);
@@ -145,6 +146,26 @@ export class Control extends DurableObject<Env> {
 	}
 
 	// ---- For the owner's page ----
+
+	/** Starts a session of the page. It ends after an hour without use, and after twelve in any case. */
+	async startSession(githubId: number): Promise<string> {
+		const session = random();
+		const fingerprint = await hash(session);
+		this.sql.exec("DELETE FROM sessions WHERE seen < ? OR started < ?", Date.now() - 60 * MINUTE, Date.now() - 720 * MINUTE);
+		this.sql.exec("INSERT INTO sessions VALUES (?, ?, ?, ?)", fingerprint, githubId, Date.now(), Date.now());
+		return session;
+	}
+	/** Whose session it is, by its fingerprint, or null when it has ended. */
+	session(fingerprint: string): number | null {
+		const row = this.first("SELECT github, started, seen FROM sessions WHERE hash = ?", fingerprint);
+		const now = Date.now();
+		if (!row || now - (row.seen as number) > 60 * MINUTE || now - (row.started as number) > 720 * MINUTE) return null;
+		if (now - (row.seen as number) > MINUTE) this.sql.exec("UPDATE sessions SET seen = ? WHERE hash = ?", now, fingerprint);
+		return row.github as number;
+	}
+	endSession(fingerprint: string) {
+		this.sql.exec("DELETE FROM sessions WHERE hash = ?", fingerprint);
+	}
 
 	state() {
 		return {
