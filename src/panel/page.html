@@ -105,7 +105,7 @@ const MIN = 6e4;
 let data = null; // what the server last said
 let all = {}; // every action by id, with its app and area
 let areas = {}; // every area by "app/area"
-const ui = { view: "", drafts: {}, open: {}, locked: false, hit: "", who: "", kind: "all", log: [], more: false };
+const ui = { view: "", drafts: {}, open: {}, locked: {}, hit: "", who: "", kind: "all", log: [], more: false };
 
 // ---- Talking to the server ----
 
@@ -231,14 +231,14 @@ const VIEW = {
 	none: () => '<h1>No agents</h1><p class="empty">Add one to start.</p>',
 	one(c) {
 		const s = now(c);
-		return `<header class="head"><h1>${esc(c.name)}</h1><span class="dim">${how(c)}</span><span class="sp"></span><button class="btn" id="hist" data-do="hist|${esc(c.id)}">Activity</button><button class="btn bad" id="rev" data-do="revoke|${esc(c.id)}">Revoke</button></header>` +
+		return `<header class="head"><h1>${esc(c.name)}</h1><span class="dim">${how(c)} · <a class="link" id="hist" href="#activity" data-do="hist|${esc(c.id)}">Activity</a></span><span class="sp"></span><button class="btn bad" id="rev" data-do="revoke|${esc(c.id)}">Revoke</button></header>` +
 		data.catalog.map((app) => {
 			const on = s.apps.includes(app.id), mine = Object.values(areas).filter((r) => r.app === app.id);
 			if (!app.ready) return `<section class="box"><div class="r h"><h2>${esc(app.title)}</h2></div><p class="lf">${icon.lock} No key in Cloudflare</p></section>`;
 			const shut = mine.filter((r) => !r.actions.some((a) => a.allowed)), locked = mine.some((r) => r.actions.some((a) => !a.allowed));
 			return `<section class="box ${on ? "" : "isoff"}"><div class="r h"><h2>${esc(app.title)} ${toggle("sw w", on, "app|" + c.id + "|" + app.id, app.title + " for " + c.name, "app-" + app.id)}</h2><span class="cl">Read</span><span class="pills">Beyond read</span><span class="ct">On</span></div>` +
-			mine.filter((r) => ui.locked || !shut.includes(r)).map((r) => areaRow(c, s, r)).join("") +
-			(locked ? `<p class="lf">${icon.lock} ${shut.length ? shut.length + (shut.length === 1 ? " function" : " functions") + " locked in code" : "Some actions are locked in code"} <button class="link" id="lk-${esc(app.id)}" data-do="locked">${ui.locked ? "Hide" : "Show"}</button></p>` : "") + "</section>";
+			mine.filter((r) => ui.locked[app.id] || !shut.includes(r)).map((r) => areaRow(c, s, r)).join("") +
+			(locked ? `<p class="lf">${icon.lock} ${shut.length ? shut.length + (shut.length === 1 ? " function" : " functions") + " locked in code" : "Some actions are locked in code"} <button class="link" id="lk-${esc(app.id)}" aria-expanded="${!!ui.locked[app.id]}" aria-label="${ui.locked[app.id] ? "Hide" : "Show"} what is locked in ${esc(app.title)}" data-do="locked|${esc(app.id)}">${ui.locked[app.id] ? "Hide" : "Show"}</button></p>` : "") + "</section>";
 		}).join("");
 	},
 	activity() {
@@ -267,7 +267,7 @@ function areaRow(c, s, r) {
 	<span class="pills">${free.map((l) => toggle("pill " + l, stateOf(s, r, l), "level|" + at + "|" + l, LEVEL[l][0] + " for " + r.title, "l-" + id + "-" + l, LEVEL[l][0])).join("")}${free.length < further.length ? `<span class="lock" title="Locked in code">${icon.lock}</span>` : ""}</span><span class="ct">${can ? on + "/" + can : ""}</span></div>` +
 	(open ? `<div class="panel">${r.levels.map((l) => {
 		const locked = inArea(r, l).filter((a) => !a.allowed);
-		return `<div class="lv ${l}"><h3 title="${LEVEL[l][1]}">${LEVEL[l][0]}</h3><div class="cs">${inArea(r, l).filter((a) => a.allowed).map((a) => `<button class="ck ${ui.hit === a.id ? "hit" : ""}" id="${esc("a-" + a.id)}" role="checkbox" aria-checked="${works(s, a)}" data-do="act|${esc(c.id)}|${esc(a.id)}"><i>${icon.tick}</i><span>${esc(a.title)}${marks(a)}</span></button>`).join("")}${ui.locked
+		return `<div class="lv ${l}"><h3 title="${LEVEL[l][1]}">${LEVEL[l][0]}</h3><div class="cs">${inArea(r, l).filter((a) => a.allowed).map((a) => `<button class="ck ${ui.hit === a.id ? "hit" : ""}" id="${esc("a-" + a.id)}" role="checkbox" aria-checked="${works(s, a)}" data-do="act|${esc(c.id)}|${esc(a.id)}"><i>${icon.tick}</i><span>${esc(a.title)}${marks(a)}</span></button>`).join("")}${ui.locked[r.app]
 			? locked.map((a) => `<span class="ck ${ui.hit === a.id ? "hit" : ""}">${icon.lock}<span>${esc(a.title)}${marks(a)}</span></span>`).join("")
 			: locked.length ? `<span class="ck">${icon.lock} ${locked.length} locked</span>` : ""}</div></div>`;
 	}).join("")}</div>` : "");
@@ -331,7 +331,7 @@ const DO = {
 	see: (id) => go("c-" + id),
 	open: (id, key) => { ui.open[id + key] = !ui.open[id + key]; },
 	app: (id, app) => { const c = connection(id); const d = ui.drafts[id] || (ui.drafts[id] = { version: c.version, apps: [...c.apps], actions: [...c.actions] }); d.apps = d.apps.includes(app) ? d.apps.filter((a) => a !== app) : [...d.apps, app]; if (!count(c)) delete ui.drafts[id]; },
-	locked: () => { ui.locked = !ui.locked; },
+	locked: (app) => { ui.locked[app] = !ui.locked[app]; },
 	level: (id, key, l) => { const r = areas[key], on = stateOf(now(connection(id)), r, l) === "true"; edit(id, r, (!on ? target(r, l) : l === "read" ? r.actions : inArea(r, l)).map((a) => a.id), !on); },
 	act: (id, a) => edit(id, areas[all[a].area], [a], !now(connection(id)).actions.includes(a)),
 	undo: (id) => { delete ui.drafts[id]; },
@@ -378,7 +378,7 @@ const DO = {
 	hist: (id) => { ui.who = id; ui.kind = "all"; go("activity"); },
 	kind: async (k) => { ui.kind = k; await loadLog(); },
 	more: () => loadLog(true),
-	jump: (id, a) => { ui.open[id + all[a].area] = true; if (!all[a].allowed) ui.locked = true; ui.hit = a; ui.keep = true; go("c-" + id); },
+	jump: (id, a) => { ui.open[id + all[a].area] = true; if (!all[a].allowed) ui.locked[all[a].app] = true; ui.hit = a; ui.keep = true; go("c-" + id); },
 };
 document.addEventListener("click", async (e) => {
 	const b = e.target.closest("[data-do]");
