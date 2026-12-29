@@ -33,9 +33,9 @@ GitHub's switches cover what a read-only token can show about a repository: bran
 
 ## Your page
 
-It is at ADDRESS followed by `/panel`. You sign in with the same GitHub app as agents do, and only your account gets in. It shows each connection, what it can reach, and what it used or was refused.
+It is at ADDRESS followed by `/panel`. You sign in with the same GitHub app as agents do, and only your account gets in. The agents are in the sidebar. Each has a table with one row per function: a switch for reading, and buttons for what goes beyond it. Open a row to pick single actions. Activity shows what each agent used or was refused.
 
-- **It can't go past `permissions.ts`.** Anything off in the code shows as locked. When you allow an action in the code later, it starts off for every connection. When you stop allowing one, every connection forgets it.
+- **It can't go past `permissions.ts`.** Anything off in the code is locked, and folded away until you choose Show. When you allow an action in the code later, it starts off for every connection. When you stop allowing one, every connection forgets it.
 - **A new connection starts with nothing.** Claude, connected before the page existed, keeps what it could do then.
 - **Turning something on, or adding a connection, needs your passkey.** The passkey answers for that exact change, once. Taking access away, or revoking, needs no passkey.
 - **A change counts from the agent's next request.**

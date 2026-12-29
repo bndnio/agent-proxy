@@ -32,7 +32,7 @@ export async function isSignedIn(request: Request, env: Env): Promise<boolean> {
 
 export const askToSignIn = () =>
 	page(
-		"Agent access",
+		"Agent proxy",
 		'<p>This page is only for its owner.</p><form method="post" action="/panel/sign-in"><button>Continue with GitHub</button></form>',
 		401,
 	);
