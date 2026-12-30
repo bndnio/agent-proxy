@@ -20,7 +20,7 @@ Next to a switch, words in capitals such as OTHERS, PRIVATE, CODE, MONEY or PERM
 
 As it starts, these are on and everything else is off:
 
-- **solidtime:** your own time entries, totals and running timer; projects, clients, tasks and tags; invoices without addresses, tax numbers, bank details or notes; time zone and currency; making a draft invoice, for you to check and send.
+- **solidtime:** your own time entries, totals and running timer; projects, clients, tasks and tags; invoices without addresses, tax numbers, bank details or notes; time zone and currency; adding a finished time entry of your own; making a draft invoice, for you to check and send.
 - **GitHub:** your own commits, with repository, branch, time and message.
 
 solidtime's switches cover everything its key can do, except:

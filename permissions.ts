@@ -42,7 +42,7 @@ export const PERMISSIONS = {
 					get_dashboard: false,     // solidtime's charts of your own time
 				},
 				write: {
-					create_time_entry: false,   // add your own time
+					create_time_entry: true,    // add your own time
 					start_timer: false,         // start your timer now
 					stop_timer: false,          // stop your timer now
 					update_time_entry: false,   // change one of your own entries

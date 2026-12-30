@@ -269,7 +269,7 @@ describe("what Claude can do", () => {
 
 	it("refuses a switched-off operation without contacting solidtime", async () => {
 		const token = await accessToken();
-		const result = await mcp(token, "tools/call", { name: "solidtime_create_time_entry", arguments: { ...PERIOD, billable: true } });
+		const result = await mcp(token, "tools/call", { name: "solidtime_start_timer", arguments: { billable: true } });
 		expect(result?.isError ?? true).toBe(true);
 		expect(solidtimeCalls()).toHaveLength(0);
 	});
@@ -644,6 +644,19 @@ describe("changes, once switched on", () => {
 		answers[`POST ${API}/organizations/${ORG}/time-entries`] = () => Response.json({ data: { id: ENTRY } });
 		await runOperation("create_time_entry", { ...PERIOD, billable: true, member_id: "someone-else" }, KEYS, allow("create_time_entry"));
 		expect(JSON.parse(calls.at(-1)!.body)).toEqual({ ...PERIOD, billable: true, member_id: MEMBER });
+	});
+
+	it("adds a past time entry with its project, task and description, and hides the rest", async () => {
+		const entry = { start: "2020-01-31T22:00:00Z", end: "2020-01-31T22:30:00Z", project_id: ENTRY, task_id: ORG, description: "Example", billable: false };
+		answers[`POST ${API}/organizations/${ORG}/time-entries`] = () => Response.json({ data: { id: ENTRY, ...entry, user_id: "hidden" } }, { status: 201 });
+		const permissions = allow("create_time_entry");
+		expect(await runOperation("create_time_entry", entry, KEYS, permissions)).toEqual({ id: ENTRY, ...entry });
+		expect(JSON.parse(calls.at(-1)!.body)).toEqual({ ...entry, member_id: MEMBER });
+		const sent = calls.length;
+		for (const wrong of [{ start: "yesterday" }, { end: undefined }, { billable: undefined }, { project_id: "Admin" }]) {
+			await expect(runOperation("create_time_entry", { ...entry, ...wrong }, KEYS, permissions)).rejects.toThrow();
+		}
+		expect(calls).toHaveLength(sent);
 	});
 
 	it("makes an invoice from the saved seller details without showing them", async () => {

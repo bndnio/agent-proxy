@@ -362,7 +362,7 @@ describe("an agent with a key", () => {
 
 	it("can never be given what permissions.ts refuses", async () => {
 		const { id } = await add();
-		for (const action of ["solidtime/delete_project", "solidtime/create_time_entry", "solidtime/made_up", "github/read_file", "constructor"]) {
+		for (const action of ["solidtime/delete_project", "solidtime/start_timer", "solidtime/made_up", "github/read_file", "constructor"]) {
 			expect((await allow(id, ["solidtime"], [action])).status, action).toBe(403);
 		}
 		expect((await allow(id, ["made-up"], [])).status).toBe(403);
