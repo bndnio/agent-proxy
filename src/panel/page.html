@@ -78,7 +78,7 @@ nav{grid-column:1/-1;grid-row:2;flex-direction:row;gap:4px}nav h2,nav small{disp
 <script nonce="__NONCE__">
 "use strict";
 // Everything shown comes from the server. The server checks every change again:
-// nothing this script decides can allow more than permissions.ts, or skip the passkey.
+// nothing this script decides can allow more than the permissions in the code, or skip the passkey.
 const $ = (id) => document.getElementById(id);
 const esc = (text) => String(text).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 const svg = (path) => '<svg class="i" viewBox="0 0 16 16" aria-hidden="true">' + path + "</svg>";
@@ -103,8 +103,8 @@ const SENSITIVE = ["OTHERS", "PRIVATE", "CODE", "KEYS"];
 const MIN = 6e4;
 
 let data = null; // what the server last said
-let all = {}; // every action by id, with its app and area
-let areas = {}; // every area by "app/area"
+let all = {}; // every action by id, with its service and area
+let areas = {}; // every area by "service/area"
 const ui = { view: "", drafts: {}, open: {}, locked: {}, hit: "", who: "", kind: "all", log: [], more: false };
 
 // ---- Talking to the server ----
@@ -121,9 +121,9 @@ async function load() {
 	data = await api("/panel/api/state");
 	all = {};
 	areas = {};
-	for (const app of data.catalog) for (const area of app.areas) {
-		areas[app.id + "/" + area.id] = { ...area, app: app.id, key: app.id + "/" + area.id, levels: Object.keys(LEVEL).filter((l) => area.actions.some((a) => a.level === l)) };
-		for (const action of area.actions) all[action.id] = { ...action, app: app.id, area: app.id + "/" + area.id };
+	for (const service of data.catalog) for (const area of service.areas) {
+		areas[service.id + "/" + area.id] = { ...area, service: service.id, key: service.id + "/" + area.id, levels: Object.keys(LEVEL).filter((l) => area.actions.some((a) => a.level === l)) };
+		for (const action of area.actions) all[action.id] = { ...action, service: service.id, area: service.id + "/" + area.id };
 	}
 }
 async function loadLog(more) {
@@ -192,7 +192,7 @@ function stateOf(s, area, level) {
 
 function edit(id, area, ids, up) {
 	const c = connection(id);
-	const d = ui.drafts[id] || (ui.drafts[id] = { version: c.version, apps: [...c.apps], actions: [...c.actions] });
+	const d = ui.drafts[id] || (ui.drafts[id] = { version: c.version, services: [...c.services], actions: [...c.actions] });
 	d.actions = up ? [...new Set([...d.actions, ...ids])] : d.actions.filter((a) => !ids.includes(a));
 	{
 		// Reading is the base: going further switches it on, and without it nothing further stays on.
@@ -200,16 +200,16 @@ function edit(id, area, ids, up) {
 		const reading = () => reads.some((a) => d.actions.includes(a));
 		if (up && !reading()) d.actions.push(...target(area, "read").map((a) => a.id));
 		if (!up && reads.length && !reading()) d.actions = d.actions.filter((a) => all[a].area !== area.key);
-		// Switching on an action in an app that is off wakes the app, unless that would bring back other areas too.
-		if (up && !d.apps.includes(area.app) && !d.actions.some((a) => all[a].app === area.app && all[a].area !== area.key)) d.apps.push(area.app);
+		// Switching on an action in a service that is off wakes the service, unless that would bring back other areas too.
+		if (up && !d.services.includes(area.service) && !d.actions.some((a) => all[a].service === area.service && all[a].area !== area.key)) d.services.push(area.service);
 	}
 	if (!count(c)) delete ui.drafts[id];
 }
 function differences(c) {
 	const d = ui.drafts[c.id];
-	if (!d) return { on: [], off: [], appsOn: [], appsOff: [] };
+	if (!d) return { on: [], off: [], servicesOn: [], servicesOff: [] };
 	const more = (a, b) => a.filter((x) => !b.includes(x));
-	return { on: more(d.actions, c.actions), off: more(c.actions, d.actions), appsOn: more(d.apps, c.apps), appsOff: more(c.apps, d.apps) };
+	return { on: more(d.actions, c.actions), off: more(c.actions, d.actions), servicesOn: more(d.services, c.services), servicesOff: more(c.services, d.services) };
 }
 const count = (c) => Object.values(differences(c)).flat().length;
 
@@ -221,7 +221,7 @@ const ago = (t) => {
 };
 const date = (t) => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 const how = (c) => (c.kind === "signin" ? "GitHub sign-in" : "Key" + (c.ends ? (c.ends > Date.now() ? ", ends " : ", ended ") + date(c.ends) : ""));
-const appTitle = (id) => data.catalog.find((a) => a.id === id)?.title || id;
+const serviceTitle = (id) => data.catalog.find((a) => a.id === id)?.title || id;
 const marks = (a) => (a.marks.length ? ` <span class="mk">${esc(a.marks.map((m) => MARK[m] || m).join(", "))}</span>` : "");
 /** A switch, or a level's button. One that is partly on is a checkbox, since a switch can't be. */
 const toggle = (cls, state, act, label, id, text = "") => `<button class="${cls}" id="${esc(id)}" role="${state === "mixed" || text ? "checkbox" : "switch"}" aria-checked="${state}" aria-label="${esc(label)}" data-do="${esc(act)}">${text}</button>`;
@@ -232,24 +232,24 @@ const VIEW = {
 	one(c) {
 		const s = now(c);
 		return `<header class="head"><h1>${esc(c.name)}</h1><span class="dim">${how(c)} · <a class="link" id="hist" href="#activity" data-do="hist|${esc(c.id)}">Activity</a></span><span class="sp"></span><button class="btn bad" id="rev" data-do="revoke|${esc(c.id)}">Revoke</button></header>` +
-		data.catalog.map((app) => {
-			const on = s.apps.includes(app.id), mine = Object.values(areas).filter((r) => r.app === app.id);
-			if (!app.ready) return `<section class="box"><div class="r h"><h2>${esc(app.title)}</h2></div><p class="lf">${icon.lock} No key in Cloudflare</p></section>`;
+		data.catalog.map((service) => {
+			const on = s.services.includes(service.id), mine = Object.values(areas).filter((r) => r.service === service.id);
+			if (!service.ready) return `<section class="box"><div class="r h"><h2>${esc(service.title)}</h2></div><p class="lf">${icon.lock} No key in Cloudflare</p></section>`;
 			const shut = mine.filter((r) => !r.actions.some((a) => a.allowed)), locked = mine.some((r) => r.actions.some((a) => !a.allowed));
-			return `<section class="box ${on ? "" : "isoff"}"><div class="r h"><h2>${esc(app.title)} ${toggle("sw w", on, "app|" + c.id + "|" + app.id, app.title + " for " + c.name, "app-" + app.id)}</h2><span class="cl">Read</span><span class="pills">Beyond read</span><span class="ct">On</span></div>` +
-			mine.filter((r) => ui.locked[app.id] || !shut.includes(r)).map((r) => areaRow(c, s, r)).join("") +
-			(locked ? `<p class="lf">${icon.lock} ${shut.length ? shut.length + (shut.length === 1 ? " function" : " functions") + " locked in code" : "Some actions are locked in code"} <button class="link" id="lk-${esc(app.id)}" aria-expanded="${!!ui.locked[app.id]}" aria-label="${ui.locked[app.id] ? "Hide" : "Show"} what is locked in ${esc(app.title)}" data-do="locked|${esc(app.id)}">${ui.locked[app.id] ? "Hide" : "Show"}</button></p>` : "") + "</section>";
+			return `<section class="box ${on ? "" : "isoff"}"><div class="r h"><h2>${esc(service.title)} ${toggle("sw w", on, "service|" + c.id + "|" + service.id, service.title + " for " + c.name, "service-" + service.id)}</h2><span class="cl">Read</span><span class="pills">Beyond read</span><span class="ct">On</span></div>` +
+			mine.filter((r) => ui.locked[service.id] || !shut.includes(r)).map((r) => areaRow(c, s, r)).join("") +
+			(locked ? `<p class="lf">${icon.lock} ${shut.length ? shut.length + (shut.length === 1 ? " function" : " functions") + " locked in code" : "Some actions are locked in code"} <button class="link" id="lk-${esc(service.id)}" aria-expanded="${!!ui.locked[service.id]}" aria-label="${ui.locked[service.id] ? "Hide" : "Show"} what is locked in ${esc(service.title)}" data-do="locked|${esc(service.id)}">${ui.locked[service.id] ? "Hide" : "Show"}</button></p>` : "") + "</section>";
 		}).join("");
 	},
 	activity() {
 		const words = { ok: "Done", failed: "Failed", change: "Your change" };
-		const why = { off: "Switched off for this agent", code: "Locked in code", app: "App switched off for this agent", gone: "Revoked, or its key ended" };
+		const why = { off: "Switched off for this agent", code: "Locked in code", service: "Service switched off for this agent", gone: "Revoked, or its key ended" };
 		let day = "", out = "";
 		for (const e of ui.log) {
 			const at = new Date(e.at), d = at.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
 			if (d !== day) { out += (day ? "</ul>" : "") + `<h2 class="day">${esc(d)}</h2><ul>`; day = d; }
 			const a = all[e.action], c = e.connection && connection(e.connection), no = !words[e.outcome];
-			const what = e.outcome === "change" ? story(JSON.parse(e.detail || "{}")) : e.outcome === "gone" ? "Tried to connect" : a ? areas[a.area].title + ": " + a.title : e.action;
+			const what = e.outcome === "change" ? story(e.detail || {}) : e.outcome === "gone" ? "Tried to connect" : a ? areas[a.area].title + ": " + a.title : e.action;
 			const see = no && a && c && isLive(c) ? ` <button class="link" id="s-${e.id}" data-do="jump|${esc(c.id)}|${esc(a.id)}">Show</button>` : "";
 			out += `<li class="${no ? "no" : ""}"><span class="tm">${at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</span><strong class="who">${esc(c ? c.name : "This page")}</strong><span class="what">${esc(what)}</span><span class="res">${words[e.outcome] || "Refused"}</span>${why[e.outcome] ? `<small>${why[e.outcome]}${see}</small>` : ""}</li>`;
 		}
@@ -267,7 +267,7 @@ function areaRow(c, s, r) {
 	<span class="pills">${free.map((l) => toggle("pill " + l, stateOf(s, r, l), "level|" + at + "|" + l, LEVEL[l][0] + " for " + r.title, "l-" + id + "-" + l, LEVEL[l][0])).join("")}${free.length < further.length ? `<span class="lock" title="Locked in code">${icon.lock}</span>` : ""}</span><span class="ct">${can ? on + "/" + can : ""}</span></div>` +
 	(open ? `<div class="panel">${r.levels.map((l) => {
 		const locked = inArea(r, l).filter((a) => !a.allowed);
-		return `<div class="lv ${l}"><h3 title="${LEVEL[l][1]}">${LEVEL[l][0]}</h3><div class="cs">${inArea(r, l).filter((a) => a.allowed).map((a) => `<button class="ck ${ui.hit === a.id ? "hit" : ""}" id="${esc("a-" + a.id)}" role="checkbox" aria-checked="${works(s, a)}" data-do="act|${esc(c.id)}|${esc(a.id)}"><i>${icon.tick}</i><span>${esc(a.title)}${marks(a)}</span></button>`).join("")}${ui.locked[r.app]
+		return `<div class="lv ${l}"><h3 title="${LEVEL[l][1]}">${LEVEL[l][0]}</h3><div class="cs">${inArea(r, l).filter((a) => a.allowed).map((a) => `<button class="ck ${ui.hit === a.id ? "hit" : ""}" id="${esc("a-" + a.id)}" role="checkbox" aria-checked="${works(s, a)}" data-do="act|${esc(c.id)}|${esc(a.id)}"><i>${icon.tick}</i><span>${esc(a.title)}${marks(a)}</span></button>`).join("")}${ui.locked[r.service]
 			? locked.map((a) => `<span class="ck ${ui.hit === a.id ? "hit" : ""}">${icon.lock}<span>${esc(a.title)}${marks(a)}</span></span>`).join("")
 			: locked.length ? `<span class="ck">${icon.lock} ${locked.length} locked</span>` : ""}</div></div>`;
 	}).join("")}</div>` : "");
@@ -276,7 +276,7 @@ function areaRow(c, s, r) {
 function story(d) {
 	const names = (ids) => ids.map((id) => all[id]?.title || id).join(", ");
 	if (d.did !== "access") return { added: "Added", revoked: "Revoked", "signed in again": "Signed in again", "passkey added": "Passkey added", "passkey removed": "Passkey removed" }[d.did] || "Changed";
-	return [d.appsOn?.length && "Turned on " + d.appsOn.map(appTitle).join(", "), d.on?.length && "Turned on: " + names(d.on), d.appsOff?.length && "Turned off " + d.appsOff.map(appTitle).join(", "), d.off?.length && "Turned off: " + names(d.off)].filter(Boolean).join(". ");
+	return [d.servicesOn?.length && "Turned on " + d.servicesOn.map(serviceTitle).join(", "), d.on?.length && "Turned on: " + names(d.on), d.servicesOff?.length && "Turned off " + d.servicesOff.map(serviceTitle).join(", "), d.off?.length && "Turned off: " + names(d.off)].filter(Boolean).join(". ");
 }
 
 function draw() {
@@ -330,19 +330,19 @@ const DO = {
 	signout: async () => { await api("/panel/api/sign-out", {}); ui.drafts = {}; location.reload(); },
 	see: (id) => go("c-" + id),
 	open: (id, key) => { ui.open[id + key] = !ui.open[id + key]; },
-	app: (id, app) => { const c = connection(id); const d = ui.drafts[id] || (ui.drafts[id] = { version: c.version, apps: [...c.apps], actions: [...c.actions] }); d.apps = d.apps.includes(app) ? d.apps.filter((a) => a !== app) : [...d.apps, app]; if (!count(c)) delete ui.drafts[id]; },
-	locked: (app) => { ui.locked[app] = !ui.locked[app]; },
+	service: (id, service) => { const c = connection(id); const d = ui.drafts[id] || (ui.drafts[id] = { version: c.version, services: [...c.services], actions: [...c.actions] }); d.services = d.services.includes(service) ? d.services.filter((a) => a !== service) : [...d.services, service]; if (!count(c)) delete ui.drafts[id]; },
+	locked: (service) => { ui.locked[service] = !ui.locked[service]; },
 	level: (id, key, l) => { const r = areas[key], on = stateOf(now(connection(id)), r, l) === "true"; edit(id, r, (!on ? target(r, l) : l === "read" ? r.actions : inArea(r, l)).map((a) => a.id), !on); },
 	act: (id, a) => edit(id, areas[all[a].area], [a], !now(connection(id)).actions.includes(a)),
 	undo: (id) => { delete ui.drafts[id]; },
 	review: (id) => {
-		const c = connection(id), d = differences(c), up = d.on.length + d.appsOn.length > 0;
-		const lines = (apps, ids) => {
+		const c = connection(id), d = differences(c), up = d.on.length + d.servicesOn.length > 0;
+		const lines = (services, ids) => {
 			const groups = new Map();
 			for (const a of ids) { const k = all[a].area + "|" + all[a].level; groups.set(k, [...(groups.get(k) || []), all[a]]); }
-			return apps.map((a) => `<li>${esc(appTitle(a))}, the whole app</li>`).join("") + [...groups.values()].map((list) => `<li>${esc(appTitle(list[0].app))}, ${esc(areas[list[0].area].title)} <span class="tag ${list[0].level}">${LEVEL[list[0].level][0]}</span> <span class="dim">${list.map((a) => esc(a.title) + marks(a)).join(", ")}</span></li>`).join("");
+			return services.map((a) => `<li>${esc(serviceTitle(a))}, the whole service</li>`).join("") + [...groups.values()].map((list) => `<li>${esc(serviceTitle(list[0].service))}, ${esc(areas[list[0].area].title)} <span class="tag ${list[0].level}">${LEVEL[list[0].level][0]}</span> <span class="dim">${list.map((a) => esc(a.title) + marks(a)).join(", ")}</span></li>`).join("");
 		};
-		const on = lines(d.appsOn, d.on), off = lines(d.appsOff, d.off), risky = d.on.filter((a) => LEVEL[all[a].level][2]).length;
+		const on = lines(d.servicesOn, d.on), off = lines(d.servicesOff, d.off), risky = d.on.filter((a) => LEVEL[all[a].level][2]).length;
 		show(`<h2>Save changes to ${esc(c.name)}?</h2>${on ? `<div><h3>Turning on</h3><ul>${on}</ul></div>` : ""}${off ? `<div><h3>Turning off</h3><ul>${off}</ul></div>` : ""}
 		${risky ? `<p class="warn">${risky === 1 ? "One of these" : risky + " of these"} can delete things, reach other people or change your account.</p>` : ""}
 		${MSG}
@@ -350,7 +350,7 @@ const DO = {
 	},
 	save: (id) => run(async () => {
 		const d = ui.drafts[id];
-		await change({ type: "access", id, version: d.version, apps: d.apps, actions: d.actions });
+		await change({ type: "access", id, version: d.version, services: d.services, actions: d.actions });
 		delete ui.drafts[id];
 		await load();
 		shut();
@@ -378,7 +378,7 @@ const DO = {
 	hist: (id) => { ui.who = id; ui.kind = "all"; go("activity"); },
 	kind: async (k) => { ui.kind = k; await loadLog(); },
 	more: () => loadLog(true),
-	jump: (id, a) => { ui.open[id + all[a].area] = true; if (!all[a].allowed) ui.locked[all[a].app] = true; ui.hit = a; ui.keep = true; go("c-" + id); },
+	jump: (id, a) => { ui.open[id + all[a].area] = true; if (!all[a].allowed) ui.locked[all[a].service] = true; ui.hit = a; ui.keep = true; go("c-" + id); },
 };
 document.addEventListener("click", async (e) => {
 	const b = e.target.closest("[data-do]");

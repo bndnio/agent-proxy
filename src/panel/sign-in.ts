@@ -3,10 +3,12 @@
  * nothing else with them: it has its own state, and gives a cookie that only /panel ever gets.
  * What an agent has, a key or a token, is never looked at here.
  */
-import { control } from "../control";
-import { gitHubAddress, isOwner, page, whoSignedIn } from "../sign-in";
-import { type Env } from "../types";
-import { hash, random } from "../webauthn";
+import type { Env } from "../env";
+import { isOwner } from "../owner";
+import { hash, random } from "../shared/crypto";
+import { gitHubAddress, whoSignedIn } from "../shared/github-identity";
+import { page } from "../shared/simple-page";
+import { store } from "../store";
 
 const SESSION = "__Secure-panel";
 const START = "__Secure-panel-start";
@@ -27,7 +29,7 @@ const set = (name: string, value: string, path: string, seconds: number, sameSit
 /** True only for the owner, with a session of this page that hasn't ended. */
 export async function isSignedIn(request: Request, env: Env): Promise<boolean> {
 	const session = cookie(request, SESSION);
-	return session !== null && isOwner(await control(env).session(await hash(session)));
+	return session !== null && isOwner(await store(env).session(await hash(session)));
 }
 
 export const askToSignIn = () =>
@@ -44,7 +46,7 @@ export async function startSignIn(request: Request, env: Env): Promise<Response>
 	if (!(await env.REGISTER_LIMITER.limit({ key: "panel" })).success) return page("Too many tries", "<p>Wait a minute.</p>", 429);
 	const verifier = random();
 	// The cookie stays in this browser, and GitHub only carries its fingerprint. Both have to come back together.
-	const id = await control(env).hold(MARK + verifier);
+	const id = await store(env).hold(MARK + verifier);
 	const to = await gitHubAddress(env, `${origin}/callback`, MARK + (await hash(id)), verifier);
 	return new Response(null, { status: 303, headers: { Location: to, "Cache-Control": "no-store", "Set-Cookie": set(START, id, "/callback", 600, "Lax") } });
 }
@@ -59,11 +61,11 @@ export async function finishSignIn(request: Request, env: Env): Promise<Response
 		const id = cookie(request, START);
 		const code = url.searchParams.get("code");
 		if (request.method !== "GET" || !id || url.searchParams.get("state") !== MARK + (await hash(id))) return stopped("This sign-in is not valid or has expired.");
-		const held = await control(env).take(id);
+		const held = await store(env).take(id);
 		if (!held?.startsWith(MARK) || !code) return stopped("This sign-in is not valid or has expired.");
 		const githubId = await whoSignedIn(code, held.slice(MARK.length), `${url.origin}/callback`, env);
 		if (!isOwner(githubId)) return stopped("This GitHub account can't use this page.", 403);
-		headers.append("Set-Cookie", set(SESSION, await control(env).startSession(githubId), "/panel", 12 * 60 * 60, "Strict"));
+		headers.append("Set-Cookie", set(SESSION, await store(env).startSession(githubId), "/panel", 12 * 60 * 60, "Strict"));
 		// Not a redirect: a strict cookie isn't sent when the trip began at another site, so this page starts a new one.
 		return page("Signed in", '<meta http-equiv="refresh" content="0;url=/panel"><p><a href="/panel">Open the page</a></p>', 200, headers);
 	} catch {
@@ -74,6 +76,6 @@ export async function finishSignIn(request: Request, env: Env): Promise<Response
 
 export async function endSession(request: Request, env: Env): Promise<string> {
 	const session = cookie(request, SESSION);
-	if (session) await control(env).endSession(await hash(session));
+	if (session) await store(env).endSession(await hash(session));
 	return set(SESSION, "", "/panel", 0, "Strict");
 }

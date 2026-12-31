@@ -7,10 +7,11 @@
 	"preview_urls": false, // no extra addresses for code that is not on main
 	// Holds sign-ins. There is no id on purpose: the first deploy creates it.
 	"kv_namespaces": [{ "binding": "OAUTH_KV" }],
-	// Holds connections, their access and the activity. One small database inside this Worker, made by the first deployment.
+	// Holds connections, their access and the activity: src/store. One small database inside this Worker, made by the first deployment.
+	// The names CONTROL and Control are tied to the data in it, so they stay.
 	"durable_objects": { "bindings": [{ "name": "CONTROL", "class_name": "Control" }] },
 	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Control"] }],
 	"ratelimits": [{ "name": "REGISTER_LIMITER", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } }],
-	// Keeps only the usage lines that src/mcp.ts writes. Request details are not logged.
+	// Keeps only the usage lines that src/agents/mcp.ts writes. Request details are not logged.
 	"observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } }
 }

@@ -25,37 +25,59 @@ async function lastDeployed() {
 	return null;
 }
 
+const SERVICES = "src/services/";
+const has = (sha, path) => git("ls-tree", "--name-only", sha, "--", path).trim() !== "";
+/** The folders in src/services at a commit. Each one is a service, listed from Git so that none can be left out by name. */
+const services = (sha) => git("ls-tree", "-d", "--name-only", sha, "--", SERVICES).split("\n").filter(Boolean).map((path) => path.slice(SERVICES.length));
+
+/** What a file exports at a commit. It has to stand alone: one that needs another file stops the checks. */
+async function exportsAt(sha, path) {
+	const file = join(mkdtempSync(join(tmpdir(), "settings-")), "settings.ts");
+	writeFileSync(file, git("show", `${sha}:${path}`));
+	return import(pathToFileURL(file).href);
+}
+
 /**
- * Every setting in permissions.ts at a commit, as "solidtime / create_time_entry" = "false".
+ * Every setting at a commit, as "solidtime / create_time_entry" = "false", from each service's permissions.ts.
  * Where an action is in the file is left out, so moving it isn't shown as a new action.
  */
 async function settingsAt(sha) {
-	let source;
-	try {
-		source = git("show", `${sha}:permissions.ts`);
-	} catch {
-		return new Map(); // the file isn't in that version
+	const permissions = {};
+	let owner;
+	if (!has(sha, "src/services")) {
+		// Until December 31, 2026 everything was in one file. Never read once there are services, or it could hide theirs.
+		owner = await exportsAt(sha, "permissions.ts");
+		Object.assign(permissions, owner.PERMISSIONS);
+	} else {
+		owner = await exportsAt(sha, "src/owner.ts");
+		for (const service of services(sha)) {
+			const path = `${SERVICES}${service}/permissions.ts`;
+			if (!has(sha, path)) throw new Error(`${path} is missing, so this can't show what ${service} would allow.`);
+			permissions[service] = (await exportsAt(sha, path)).PERMISSIONS;
+			if (typeof permissions[service]?.enabled !== "boolean") throw new Error(`${path} has no PERMISSIONS that can be read.`);
+		}
 	}
-	const file = join(mkdtempSync(join(tmpdir(), "permissions-")), "permissions.ts");
-	writeFileSync(file, source);
-	const { PERMISSIONS, OWNER_GITHUB_ID, ALLOWED_REDIRECT_URIS } = await import(pathToFileURL(file).href);
 	const found = new Map();
 	const walk = (value, path) => {
 		if (value !== null && typeof value === "object") for (const key of Object.keys(value)) walk(value[key], [...path, key]);
-		else found.set((typeof value === "boolean" ? [path[0], path.at(-1)] : path).join(" / "), JSON.stringify(value));
+		else {
+			const key = (typeof value === "boolean" ? [path[0], path.at(-1)] : path).join(" / ");
+			if (found.has(key)) throw new Error(`${key} is set twice, so this can't show which one counts.`);
+			found.set(key, JSON.stringify(value));
+		}
 	};
-	walk({ ...PERMISSIONS, "Who may sign in": OWNER_GITHUB_ID, "Where sign-ins go": ALLOWED_REDIRECT_URIS }, []);
+	walk({ ...permissions, "Who may sign in": owner.OWNER_GITHUB_ID, "Where sign-ins go": owner.ALLOWED_REDIRECT_URIS }, []);
 	return found;
 }
 
-/** What permissions.ts says about each action, from the comment behind it. */
+/** What each permissions.ts says about its actions, from the comment behind each one. */
 function notesAt(sha) {
 	const notes = new Map();
-	let app;
-	for (const line of git("show", `${sha}:permissions.ts`).split("\n")) {
-		app = line.match(/^\t(\w+): \{$/)?.[1] ?? app;
-		const [, name, note] = line.match(/^\t{5}(\w+): (?:true|false),\s*\/\/ (.*)$/) ?? [];
-		if (name) notes.set(`${app} / ${name}`, note);
+	for (const service of services(sha)) {
+		for (const line of git("show", `${sha}:${SERVICES}${service}/permissions.ts`).split("\n")) {
+			const [, name, note] = line.match(/^\t{4}(\w+): (?:true|false),\s*\/\/ (.*)$/) ?? [];
+			if (name) notes.set(`${service} / ${name}`, note);
+		}
 	}
 	return notes;
 }
@@ -69,7 +91,6 @@ const before = base ? await settingsAt(base) : new Map();
 const after = await settingsAt(head);
 const changed = [...new Set([...before.keys(), ...after.keys()])].filter((key) => before.get(key) !== after.get(key));
 const files = base ? git("diff", "--name-only", base, head, "--").split("\n").filter(Boolean) : [];
-const others = files.filter((file) => file !== "permissions.ts");
 
 // New switches that start off allow nothing, so they come last and folded in. Everything else is shown.
 const newAndOff = changed.filter((key) => !before.has(key) && after.get(key) === "false");
@@ -79,7 +100,7 @@ const notes = notesAt(head);
 const out = [];
 if (!base) out.push("# First deployment: read all the permissions");
 else if (real.length) out.push(`# ⚠️ Permissions change: ${real.length}`);
-else out.push("# What agents may do stays the same");
+else out.push("# The permissions stay the same");
 if (real.length) {
 	out.push("", "| Setting | Now | After you approve | What it is |", "|---|---|---|---|");
 	for (const key of real) out.push(`| ${clean(key)} | ${say(before.get(key))} | **${say(after.get(key))}** | ${clean(notes.get(key) ?? "")} |`);
@@ -89,10 +110,10 @@ if (newAndOff.length) {
 	for (const key of newAndOff) out.push(`- ${clean(key)}${notes.has(key) ? `: ${clean(notes.get(key))}` : ""}`);
 	out.push("", "</details>");
 }
-if (others.length) {
-	out.push("", "## Other files that change", "");
-	out.push("The code enforces the permissions, so a change here can matter just as much.", "");
-	for (const file of others) out.push(`- \`${clean(file)}\``);
+if (files.length) {
+	out.push("", "## Files that change", "");
+	out.push("The code enforces the permissions, so any change can matter just as much.", "");
+	for (const file of files) out.push(`- \`${clean(file)}\``);
 }
 out.push("", "This summary is made by code in this repository, so a bad change could also change what it says. GitHub's own comparison can't be changed that way:");
 out.push(base ? `https://github.com/${repo}/compare/${base}...${head}` : `https://github.com/${repo}/tree/${head}`);

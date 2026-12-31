@@ -2,14 +2,17 @@
  * The owner's page, under /panel. It has its own sign-in, and never looks at an agent's key or token.
  * Agents' addresses never look at this page's session, and the browser only sends it to /panel.
  */
-import { APPS } from "../apps";
-import { type Answer, type Change, control } from "../control";
-import { inCode } from "../gate";
-import { signOut } from "../sign-in";
-import { type Env, LEVELS, MARKS, SafeError } from "../types";
-import { fromBase64Url, hash, type NewPasskey, type Proof, random } from "../webauthn";
+import { signOut } from "../agents/sign-in";
+import type { Env } from "../env";
+import { allowedInCode } from "../gate/permission";
+import { SERVICES } from "../services";
+import { LEVELS, MARKS } from "../services/service";
+import { fromBase64Url, hash, random } from "../shared/crypto";
+import { SafeError } from "../shared/errors";
+import { type Answer, type Change, store } from "../store";
 import html from "./page.html";
 import { askToSignIn, endSession, finishSignIn, isPanelReturn, isSignedIn, startSignIn } from "./sign-in";
+import type { NewPasskey, Proof } from "./webauthn";
 
 const SECURITY = {
 	"Cache-Control": "no-store",
@@ -35,10 +38,10 @@ export async function panel(request: Request, env: Env): Promise<Response> {
 		if (route === "POST /panel/sign-in") return await startSignIn(request, env);
 		if (!(await isSignedIn(request, env))) return route === "GET /panel" ? askToSignIn() : problem("Your sign-in has ended. Load the page again.", 401);
 		if (route === "GET /panel") return page();
-		if (route === "GET /panel/api/state") return json({ ...(await control(env).state()), catalog: catalog(env), levels: LEVELS, marks: MARKS, setupCode: (env.PANEL_SETUP_CODE?.trim().length ?? 0) > 0 });
+		if (route === "GET /panel/api/state") return json({ ...(await store(env).state()), catalog: catalog(env), levels: LEVELS, marks: MARKS, setupCode: (env.PANEL_SETUP_CODE?.trim().length ?? 0) > 0 });
 		if (route === "GET /panel/api/activity") {
 			const before = Number(url.searchParams.get("before"));
-			return json(await control(env).activity({
+			return json(await store(env).activity({
 				connection: url.searchParams.get("connection") ?? undefined,
 				kind: url.searchParams.get("kind") ?? undefined,
 				before: Number.isSafeInteger(before) && before > 0 ? before : undefined,
@@ -54,18 +57,18 @@ export async function panel(request: Request, env: Env): Promise<Response> {
 		const here = { origin, host };
 		switch (url.pathname) {
 			case "/panel/api/prepare":
-				return send(await control(env).prepare(body.change as Change));
+				return send(await store(env).prepare(body.change as Change));
 			case "/panel/api/change": {
 				const change = body.change as Change;
-				const answer = await control(env).apply(change, (body.proof ?? null) as (Proof & { challenge: string }) | null, here);
+				const answer = await store(env).apply(change, (body.proof ?? null) as (Proof & { challenge: string }) | null, here);
 				// The connection is already refused. This also ends the sign-in itself, so Claude shows as signed out.
 				if (answer.ok && change.type === "revoke") await signOut(env, change.id).catch(() => console.error("sign-out failed"));
 				return send(answer);
 			}
 			case "/panel/api/passkey/start":
-				return send(await control(env).startPasskey(await setupCode(body.code, env)));
+				return send(await store(env).startPasskey(await setupCode(body.code, env)));
 			case "/panel/api/passkey/finish":
-				return send(await control(env).finishPasskey(await setupCode(body.code, env), body.challenge, body.made as NewPasskey, here));
+				return send(await store(env).finishPasskey(await setupCode(body.code, env), body.challenge, body.made as NewPasskey, here));
 			case "/panel/api/sign-out":
 				return Response.json({}, { headers: { ...SECURITY, "Set-Cookie": await endSession(request, env) } });
 			default:
@@ -93,16 +96,16 @@ async function setupCode(given: unknown, env: Env): Promise<string> {
 
 /** Every action there is, and whether the code allows it. */
 const catalog = (env: Env) =>
-	APPS.map((app) => ({
-		id: app.id,
-		title: app.title,
-		ready: typeof (env as unknown as Record<string, unknown>)[app.secret] === "string",
-		areas: Object.entries(app.areas).map(([id, title]) => ({
+	SERVICES.map((service) => ({
+		id: service.id,
+		title: service.title,
+		ready: typeof (env as unknown as Record<string, unknown>)[service.secret] === "string",
+		areas: Object.entries(service.areas).map(([id, title]) => ({
 			id,
 			title,
-			actions: Object.entries(app.operations)
+			actions: Object.entries(service.operations)
 				.filter(([, operation]) => operation.area === id)
-				.map(([name, { title, level, marks = [] }]) => ({ id: `${app.id}/${name}`, title, level, marks, allowed: inCode(app, name) })),
+				.map(([name, { title, level, marks = [] }]) => ({ id: `${service.id}/${name}`, title, level, marks, allowed: allowedInCode(service, name) })),
 		})),
 	}));
 

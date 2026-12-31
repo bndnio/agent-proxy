@@ -1,6 +1,6 @@
 // Stops the deployment unless GitHub is set to wait for the owner. This catches a setting that was
 // missed or switched off. It is not the approval itself: that is GitHub's own setting, outside this code.
-import { OWNER_GITHUB_ID } from "../permissions.ts";
+import { OWNER_GITHUB_ID } from "../src/owner.ts";
 
 const { GITHUB_REPOSITORY: repo, GH_TOKEN: token } = process.env;
 
